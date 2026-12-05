@@ -5,6 +5,7 @@ import { media } from './core/media'
 import { createScroll } from './core/scroll'
 import { setupTheme } from './core/theme'
 import { setupFlows } from './flow'
+import { setupIndie } from './indie'
 import { setupPosts } from './posts'
 import { setupPreviews } from './previews'
 import { setupSide } from './side'
@@ -18,12 +19,14 @@ startLoop()
 const previews = setupPreviews({ autoplay: !reduced })
 setupFlows()
 setupSide()
+const indie = setupIndie()
 const posts = setupPosts({ lenis })
 setupViewer({ lenis })
 setupLocale(document.querySelector('#locale'))
 setupTheme(document.querySelector('#theme'), () => {
   previews.syncTheme()
   posts.syncTheme()
+  indie.syncTheme()
 })
 
 if (debug)

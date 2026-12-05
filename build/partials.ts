@@ -110,7 +110,17 @@ function renderApp(app: App): string {
   const icon = app.icon
     ? `<img class="app-icon" src="/icons/${escape(app.icon)}.webp" alt="" width="28" height="28" decoding="async">`
     : `<span class="app-icon" aria-hidden="true"></span>`
-  return `<li>${link(app.url, `${icon}<span class="app-name">${escape(app.name)}</span><span class="app-platform">${escape(app.platform)}</span>`, 'app')}</li>`
+  const row = `<span class="app-row">${icon}<span class="app-name">${escape(app.name)}</span><span class="app-platform">${escape(app.platform)}</span></span>`
+  // A demo row opens into a card on hover; its canvas is drawn by src/indie.ts.
+  // The demo fills the card behind the row; a progressive blur keeps the icon and name readable.
+  const blur = '<span></span>'.repeat(5)
+  const stage = app.demo
+    ? `<span class="app-stage" aria-hidden="true"><canvas class="app-canvas"></canvas></span><span class="app-veil" aria-hidden="true">${blur}</span>`
+    : ''
+  const demo = app.demo
+    ? ` data-demo="${escape(app.demo)}"`
+    : ''
+  return `<li class="app-item"${demo}>${link(app.url, stage + row, 'app')}</li>`
 }
 
 const toyGroups = [

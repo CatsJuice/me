@@ -95,12 +95,15 @@
 /* Layout: Work + Indie on the left, Toys on the right */
 .index {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(0, 3fr);
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 3fr);
   gap: 48px;
   align-items: start;
   max-width: var(--page-max);
   margin-inline: auto;
-  padding: 32px var(--space-page) calc(48px + env(safe-area-inset-bottom));
+  /* At the bottom, room to scroll the last row clear of the bottom .edge-blur (96px) with a gap
+     past it, so nothing stays under the blur at the end of the page. The post cards hang about
+     40px below the grid, hence more than blur + gap. */
+  padding: 32px var(--space-page) calc(96px + 88px + env(safe-area-inset-bottom));
 }
 
 .index-side {
@@ -184,13 +187,157 @@
   text-underline-offset: 3px;
 }
 
-/* Indie */
+/* Indie: rows; one with a demo opens into a card while hovered (src/indie.ts): the demo fills
+   the card, the icon and name stay top left over a progressive blur, the platform fades out. */
+.index-side {
+  /* Plain lengths: src/side.ts reads them. */
+  --row-h: 45px;
+  --card-h: 232px;
+}
+
 .app {
+  position: relative;
+  display: block;
+  height: var(--row-h);
+  /* The card's padding sits outside the column, so the row's content doesn't move when it opens. */
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  transition:
+    height var(--open-dur, 0.4s) var(--open-ease, ease),
+    box-shadow var(--open-dur, 0.4s) var(--open-ease, ease);
+
+  /* The row divider, inset back to the column. */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 10px auto;
+    border-top: 1px solid var(--c-line);
+    transition: opacity 0.2s;
+  }
+}
+
+.app-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--c-line);
+  padding: 9px 0 8px;
+}
+
+.app-platform {
+  transition: opacity 0.2s ease;
+}
+
+.app-stage {
+  /* Always the open card's size, clipped by .app while it grows: the scenes keep one canvas size
+     instead of reallocating (and restarting their layout) on every frame of the opening. */
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--card-h);
+  background: var(--c-tile);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+}
+
+/* The honeycomb is dragged about (src/demos/medalsmith.ts); only while open does a touch on it
+   drag rather than scroll the page. */
+.app-item[data-demo='medalsmith'].open canvas {
+  cursor: grab;
+  touch-action: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+/* Progressive blur from the top-left corner (where the icon and name sit) outwards: stacked
+   layers, each blurring more and masked to a band closer to the edge, as .edge-blur. */
+.app-veil {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 84px;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to right, #000 25%, transparent 80%);
+  mask-image: linear-gradient(to right, #000 25%, transparent 80%);
+
+  > span,
+  &::after {
+    position: absolute;
+    inset: 0;
+  }
+
+  > span {
+    -webkit-mask-image: linear-gradient(to top, transparent var(--a), #000 var(--b), #000 var(--c), transparent var(--d));
+    mask-image: linear-gradient(to top, transparent var(--a), #000 var(--b), #000 var(--c), transparent var(--d));
+    -webkit-backdrop-filter: blur(var(--r));
+    backdrop-filter: blur(var(--r));
+  }
+
+  > :nth-child(1) { --r: 1px;  --a: 0%;  --b: 20%; --c: 40%;  --d: 60%; }
+  > :nth-child(2) { --r: 2px;  --a: 20%; --b: 40%; --c: 60%;  --d: 80%; }
+  > :nth-child(3) { --r: 4px;  --a: 40%; --b: 60%; --c: 80%;  --d: 100%; }
+  > :nth-child(4) { --r: 8px;  --a: 60%; --b: 80%; --c: 100%; --d: 100%; }
+  > :nth-child(5) { --r: 16px; --a: 80%; --b: 100%; --c: 100%; --d: 100%; }
+
+  /* A tint of the card colour, so the name reads on bright frames too. Only the tint fades in:
+     opacity on the veil itself makes Chromium drop the layers' masks, blurring the whole box.
+     With the card closed the layers blur an empty stage, so they need no fading. */
+  &::after {
+    content: '';
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--c-card) 72%, transparent), transparent);
+  }
+}
+
+/* ScreenCam's frames are busy all over: a radial blur instead, centred on the icon and name and
+   easing off outwards. Drawn on a canvas from the scene itself (src/demos/blur-veil.ts), not with
+   these layers: Chromium drops their masks in some compositing states and blurs the whole box.
+   Only the tint is left here. */
+.app-item[data-demo='screencam'] .app-veil {
+  height: 82px;
+  -webkit-mask-image: none;
+  mask-image: none;
+
+  > span {
+    display: none;
+  }
+
+  &::after {
+    background: radial-gradient(175px 58px at 70px 24px, color-mix(in srgb, var(--c-card) 55%, transparent), transparent);
+  }
+}
+
+.app-item.open {
+  .app {
+    height: var(--card-h);
+    box-shadow:
+      0 0 0 1px var(--c-line),
+      0 10px 30px -12px rgb(0 0 0 / 0.22);
+  }
+
+  .app::before,
+  & + .app-item .app::before {
+    opacity: 0;
+  }
+
+  .app-stage,
+  .app-veil::after {
+    opacity: 1;
+  }
+
+  .app-platform {
+    opacity: 0;
+  }
 }
 
 .app-icon {
@@ -209,6 +356,8 @@
 }
 
 .app-platform {
+  /* One line always: the row has a fixed height (--row-h). */
+  white-space: nowrap;
   font: 12px var(--font-mono);
   color: var(--c-muted);
 }
