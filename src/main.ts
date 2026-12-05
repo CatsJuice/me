@@ -7,6 +7,7 @@ import { setupTheme } from './core/theme'
 import { setupFlows } from './flow'
 import { setupPosts } from './posts'
 import { setupPreviews } from './previews'
+import { setupSide } from './side'
 import { setupViewer } from './viewer'
 
 const reduced = media.reducedMotion.matches
@@ -16,6 +17,7 @@ startLoop()
 
 const previews = setupPreviews({ autoplay: !reduced })
 setupFlows()
+setupSide()
 const posts = setupPosts({ lenis })
 setupViewer({ lenis })
 setupLocale(document.querySelector('#locale'))

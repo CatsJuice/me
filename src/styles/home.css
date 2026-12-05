@@ -95,7 +95,7 @@
 /* Layout: Work + Indie on the left, Toys on the right */
 .index {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr);
+  grid-template-columns: minmax(240px, 1fr) minmax(0, 3fr);
   gap: 48px;
   align-items: start;
   max-width: var(--page-max);
@@ -104,8 +104,20 @@
 }
 
 .index-side {
+  /* Below the sticky header (64px), level with where the column starts (.index padding, 32px).
+     A plain length: src/side.ts reads it. */
+  --sticky-top: 96px;
+
   display: grid;
   gap: 40px;
+}
+
+/* Stays put while the toys scroll, when it fits on screen (src/side.ts sets .fits). */
+@media (min-width: 901px) {
+  .index-side.fits {
+    position: sticky;
+    top: var(--sticky-top);
+  }
 }
 
 .label {
