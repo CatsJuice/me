@@ -31,3 +31,10 @@ setupTheme(document.querySelector('#theme'), () => {
 
 if (debug)
   void import('./debug-panel').then(m => m.mountDebugPanel())
+
+// Offline support and faster repeat visits; see public/sw.js. Off in dev so HMR isn't intercepted.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}
