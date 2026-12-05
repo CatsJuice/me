@@ -216,6 +216,15 @@ export const projects: Project[] = [
     github: 'https://github.com/CatsJuice/starfall-parking',
   },
   {
+    id: 22,
+    name: 'Car Wash',
+    kind: 'web',
+    url: 'https://catsjuice.github.io/car-wash/',
+    video: 'car-wash',
+    model: 'claude',
+    github: 'https://github.com/CatsJuice/car-wash',
+  },
+  {
     id: 19,
     name: 'Racing Pro',
     kind: 'web',
@@ -239,5 +248,14 @@ export const projects: Project[] = [
     video: 'terra-works',
     model: 'gpt',
     github: 'https://github.com/CatsJuice/TerraWorks',
+  },
+  {
+    id: 23,
+    name: 'Photo Parallax',
+    kind: 'web',
+    url: 'https://catsjuice.github.io/photo-parallax-demo/',
+    video: 'photo-parallax',
+    model: 'gpt',
+    github: 'https://github.com/CatsJuice/photo-parallax-demo',
   },
 ]
