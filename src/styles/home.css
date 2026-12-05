@@ -8,9 +8,58 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  position: sticky;
+  top: 0;
+  z-index: 50;
   height: 64px;
   padding: 0 var(--space-page);
-  border-bottom: 1px solid var(--c-line);
+}
+
+/* Progressive blur along a viewport edge: stacked layers, each blurring
+   more and masked to a narrower band toward the edge. --dir points at the edge. */
+.edge-blur {
+  --dir: to bottom;
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+  height: calc(96px + env(safe-area-inset-bottom));
+  pointer-events: none;
+
+  /* Inside the sticky header: sits behind its content and fades out below it. */
+  &.is-top {
+    --dir: to top;
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: 100px;
+  }
+
+  > div,
+  &::after {
+    position: absolute;
+    inset: 0;
+  }
+
+  > div {
+    -webkit-mask-image: linear-gradient(var(--dir), transparent var(--a), #000 var(--b), #000 var(--c), transparent var(--d));
+    mask-image: linear-gradient(var(--dir), transparent var(--a), #000 var(--b), #000 var(--c), transparent var(--d));
+    -webkit-backdrop-filter: blur(var(--r));
+    backdrop-filter: blur(var(--r));
+  }
+
+  > :nth-child(1) { --r: 0.5px; --a: 0%;    --b: 12.5%; --c: 25%;  --d: 37.5%; }
+  > :nth-child(2) { --r: 1px;   --a: 12.5%; --b: 25%;   --c: 37.5%; --d: 50%; }
+  > :nth-child(3) { --r: 2px;   --a: 25%;   --b: 37.5%; --c: 50%;  --d: 62.5%; }
+  > :nth-child(4) { --r: 4px;   --a: 37.5%; --b: 50%;   --c: 62.5%; --d: 75%; }
+  > :nth-child(5) { --r: 8px;   --a: 50%;   --b: 62.5%; --c: 75%;  --d: 87.5%; }
+  > :nth-child(6) { --r: 16px;  --a: 62.5%; --b: 75%;   --c: 87.5%; --d: 100%; }
+  > :nth-child(7) { --r: 32px;  --a: 75%;   --b: 87.5%; --c: 100%; --d: 100%; }
+
+  /* A light tint so text fades out instead of just going soft. */
+  &::after {
+    content: '';
+    background: linear-gradient(var(--dir), transparent, color-mix(in srgb, var(--c-bg) 60%, transparent));
+  }
 }
 
 .bar-name {
