@@ -1,4 +1,5 @@
 import { media } from './media'
+import { prepareReveal, reveal } from './reveal'
 
 type Theme = 'light' | 'dark'
 const root = document.documentElement
@@ -34,14 +35,20 @@ export function setupTheme(button: HTMLElement | null, onChange: () => void): vo
     const next: Theme = isDark()
       ? 'light'
       : 'dark'
-    root.classList.remove('light', 'dark')
-    root.classList.add(next)
-    try {
-      localStorage.setItem(STORAGE_KEY, next)
-    }
-    catch {}
-    applyThemedSources()
-    onChange()
+    const box = button.getBoundingClientRect()
+    // The new theme spreads out from the button.
+    reveal({ x: box.left + box.width / 2, y: box.top + box.height / 2 }, () => {
+      root.classList.remove('light', 'dark')
+      root.classList.add(next)
+      try {
+        localStorage.setItem(STORAGE_KEY, next)
+      }
+      catch {}
+      applyThemedSources()
+      onChange()
+    })
   })
   media.dark.addEventListener('change', onChange)
+  if (button)
+    prepareReveal()
 }
