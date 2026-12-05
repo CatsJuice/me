@@ -12,7 +12,8 @@
   top: 0;
   z-index: 50;
   height: 64px;
-  padding: 0 var(--space-page);
+  /* Full-bleed bar (for the blur), content aligned with .index's max width. */
+  padding-inline: max(var(--space-page), calc((100% - var(--page-max)) / 2 + var(--space-page)));
 }
 
 /* Progressive blur along a viewport edge: stacked layers, each blurring
@@ -97,7 +98,7 @@
   grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr);
   gap: 48px;
   align-items: start;
-  max-width: 1440px;
+  max-width: var(--page-max);
   margin-inline: auto;
   padding: 32px var(--space-page) calc(48px + env(safe-area-inset-bottom));
 }
@@ -109,7 +110,8 @@
 
 .label {
   margin-bottom: 8px;
-  font: 500 11px var(--font-mono);
+  /* Fixed line height: `normal` follows the font, and CJK falls back to a taller one. */
+  font: 500 11px/15px var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--c-muted);

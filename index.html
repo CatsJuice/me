@@ -23,6 +23,7 @@
         if (t === 'light' || t === 'dark') document.documentElement.classList.add(t)
       } catch (e) {}
     </script>
+    <!-- @partial:localeDetect -->
     <link rel="stylesheet" href="/src/styles/home.css">
     <script type="module" src="/src/main.ts"></script>
   </head>
@@ -30,9 +31,10 @@
     <header class="bar">
       <div class="edge-blur is-top" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
       <h1 class="bar-name">%site.name%</h1>
-      <nav class="bar-actions" aria-label="Links">
+      <nav class="bar-actions" aria-label="%t.links%" data-i18n-label="links">
         <!-- @partial:socials -->
-        <button type="button" id="theme" class="icon-button" aria-label="Toggle theme">
+        <button type="button" id="locale" class="icon-button" aria-label="%t.localeToggle%" data-i18n-label="localeToggle">%icon.translate%</button>
+        <button type="button" id="theme" class="icon-button" aria-label="%t.themeToggle%" data-i18n-label="themeToggle">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg>
         </button>
       </nav>
@@ -41,11 +43,11 @@
     <main class="index">
       <div class="index-side">
         <section aria-labelledby="work-title">
-          <h2 id="work-title" class="label">Work</h2>
+          <h2 id="work-title" class="label" data-i18n="work">%t.work%</h2>
           <ul class="list"><!-- @partial:work --></ul>
         </section>
         <section aria-labelledby="indie-title">
-          <h2 id="indie-title" class="label">Indie</h2>
+          <h2 id="indie-title" class="label" data-i18n="indie">%t.indie%</h2>
           <ul class="list"><!-- @partial:indie --></ul>
         </section>
       </div>
@@ -63,6 +65,7 @@
       </div>
     </main>
 
+    <!-- @partial:localeApply -->
     <div class="edge-blur" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
   </body>
 </html>

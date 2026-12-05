@@ -1,0 +1,67 @@
+/**
+ * UI strings. The HTML ships in English (rendered at build time); an inline
+ * script swaps in the visitor's locale before first paint, and src/core/i18n.ts
+ * handles switching after that. Content (post text, names) isn't translated.
+ */
+export const locales = ['en', 'zh'] as const
+export type Locale = typeof locales[number]
+export const defaultLocale: Locale = 'en'
+
+/** `<html lang>` per locale. */
+export const htmlLang: Record<Locale, string> = {
+  en: 'en',
+  zh: 'zh-CN',
+}
+
+const en = {
+  links: 'Links',
+  themeToggle: 'Toggle theme',
+  localeToggle: 'Switch to 中文',
+  work: 'Work',
+  indie: 'Indie',
+  vibe: 'Vibe coded',
+  handmade: 'Handmade',
+  posts: 'Posts',
+  now: 'now',
+  play: 'Play',
+  pause: 'Pause',
+  back10: 'Back 10 seconds',
+  forward10: 'Forward 10 seconds',
+  fullScreen: 'Full screen',
+  exitFullScreen: 'Exit full screen',
+  mute: 'Mute',
+  unmute: 'Unmute',
+  seek: 'Seek',
+  video: 'Video',
+  openNewTab: 'Open in a new tab',
+  close: 'Close',
+}
+
+export type MessageKey = keyof typeof en
+
+export const messages: Record<Locale, Record<MessageKey, string>> = {
+  en,
+  zh: {
+    links: '链接',
+    themeToggle: '切换主题',
+    localeToggle: 'Switch to English',
+    work: '工作',
+    indie: '独立产品',
+    vibe: 'Vibe Coding',
+    handmade: '古法手作',
+    posts: '动态',
+    now: '至今',
+    play: '播放',
+    pause: '暂停',
+    back10: '后退 10 秒',
+    forward10: '前进 10 秒',
+    fullScreen: '全屏',
+    exitFullScreen: '退出全屏',
+    mute: '静音',
+    unmute: '取消静音',
+    seek: '进度',
+    video: '视频',
+    openNewTab: '在新标签页打开',
+    close: '关闭',
+  },
+}

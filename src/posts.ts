@@ -1,6 +1,7 @@
 import type Lenis from 'lenis'
 import type { Glass, GlassShape } from './glass'
 import type { Theater } from './theater'
+import { setLabel } from './core/i18n'
 import { media } from './core/media'
 import { videoExtension } from './core/video'
 import { Press } from './press'
@@ -112,7 +113,9 @@ class Player {
       lenis,
       onChange: (open) => {
         root.classList.toggle('full', open)
-        root.querySelector('.pc-full')!.setAttribute('aria-label', open ? 'Exit full screen' : 'Full screen')
+        setLabel(root.querySelector('.pc-full')!, open
+          ? 'exitFullScreen'
+          : 'fullScreen')
       },
     })
     this.image = root.querySelector('img')!
@@ -433,7 +436,9 @@ class Player {
     video.addEventListener('durationchange', () => this.tickTime())
     video.addEventListener('volumechange', () => {
       this.root.classList.toggle('muted', video.muted)
-      this.root.querySelector('.pc-mute')!.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute')
+      setLabel(this.root.querySelector('.pc-mute')!, video.muted
+        ? 'unmute'
+        : 'mute')
     })
     this.image.after(video)
     this.video = video
@@ -443,7 +448,9 @@ class Player {
   }
 
   private label(): void {
-    this.center.setAttribute('aria-label', this.paused ? 'Play' : 'Pause')
+    setLabel(this.center, this.paused
+      ? 'play'
+      : 'pause')
   }
 
   private tickTime(): void {

@@ -15,6 +15,7 @@
   --radius-card: calc(10px * var(--corner-k));
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --page-max: 1440px;
   --space-page: max(clamp(1rem, 3vw, 2.5rem), env(safe-area-inset-left), env(safe-area-inset-right));
 }
 

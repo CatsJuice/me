@@ -1,3 +1,4 @@
+import { setupLocale } from './core/i18n'
 import { startLoop } from './core/loop'
 import { media } from './core/media'
 import { createScroll } from './core/scroll'
@@ -16,6 +17,7 @@ const previews = setupPreviews({ autoplay: !reduced })
 setupFlows()
 const posts = setupPosts({ lenis })
 setupViewer({ lenis })
+setupLocale(document.querySelector('#locale'))
 setupTheme(document.querySelector('#theme'), () => {
   previews.syncTheme()
   posts.syncTheme()

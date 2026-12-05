@@ -1,4 +1,5 @@
 import type { Connect, Plugin } from 'vite'
+import type { MessageKey } from '../src/data/i18n.ts'
 import type { App } from '../src/data/indie.ts'
 import type { Post } from '../src/data/posts.ts'
 import type { Project } from '../src/data/projects.ts'
@@ -7,6 +8,7 @@ import type { Job } from '../src/data/work.ts'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { extname, join, normalize, sep } from 'node:path'
+import { defaultLocale, htmlLang, locales, messages } from '../src/data/i18n.ts'
 import { apps } from '../src/data/indie.ts'
 import { posts } from '../src/data/posts.ts'
 import { models, projects } from '../src/data/projects.ts'
@@ -19,6 +21,8 @@ const partials: Record<string, () => string> = {
   indie: () => apps.map(renderApp).join(''),
   toys: renderToyGroups,
   posts: renderPosts,
+  localeDetect: renderLocaleDetect,
+  localeApply: renderLocaleApply,
 }
 
 /** Prefix for media URLs: the media origin in builds, same-origin in dev. */
@@ -28,7 +32,8 @@ let mediaOrigin = ''
  * Renders data-driven markup into the HTML entries at build time, so the first
  * paint is plain static HTML and no client-side templating ships.
  *
- * Usage in HTML: `<!-- @partial:name -->`, and `%site.key%` for site fields.
+ * Usage in HTML: `<!-- @partial:name -->`, `%site.key%` for site fields,
+ * `%t.key%` for a UI string (default locale) and `%icon.name%` for an icon.
  */
 export function renderPartials(): Plugin {
   return {
@@ -59,6 +64,8 @@ export function renderPartials(): Plugin {
               throw new Error(`[me:partials] unknown site field "${key}"`)
             return escape(value)
           })
+          .replace(/%t\.(\w+)%/g, (_, key: string) => escape(msg(key as MessageKey)))
+          .replace(/%icon\.([\w:-]+)%/g, (_, id: string) => icon(id))
       },
     },
   }
@@ -84,7 +91,9 @@ function favicon(item: { icon?: string }): string {
 }
 
 function renderJob(job: Job): string {
-  const years = `${job.start}–${job.end ?? 'now'}`
+  const years = `${escape(job.start)}–${job.end
+    ? escape(job.end)
+    : text('now')}`
   const projectLinks = job.projects
     .map(p => link(p.url, favicon(p) + escape(p.name), 'job-project'))
     .join('')
@@ -92,7 +101,7 @@ function renderJob(job: Job): string {
     ? `<span>${escape(job.role)}</span>`
     : ''
   return `<li class="job">`
-    + `<div class="job-head">${link(job.url, escape(job.company), 'job-company')}<span class="job-years">${escape(years)}</span></div>`
+    + `<div class="job-head">${link(job.url, escape(job.company), 'job-company')}<span class="job-years">${years}</span></div>`
     + `<div class="job-body">${role}${projectLinks}</div>`
     + `</li>`
 }
@@ -107,12 +116,12 @@ function renderApp(app: App): string {
 const toyGroups = [
   {
     id: 'vibe',
-    title: 'Vibe coded',
+    title: 'vibe' as MessageKey,
     filter: (p: Project) => !!p.model,
   },
   {
     id: 'handmade',
-    title: 'Handmade',
+    title: 'handmade' as MessageKey,
     filter: (p: Project) => !p.model,
   },
 ]
@@ -124,7 +133,7 @@ function renderToyGroups(): string {
     if (!items.length)
       return ''
     return `<section class="toy-group" aria-labelledby="toys-${id}">`
-      + `<h2 id="toys-${id}" class="label">${title} <span class="label-count">${items.length}</span></h2>`
+      + `<h2 id="toys-${id}" class="label">${text(title)} <span class="label-count">${items.length}</span></h2>`
       + `<ul class="toys">${items.map(renderToy).join('')}</ul></section>`
   }).join('')
 }
@@ -223,16 +232,16 @@ function skipIcon(forward: boolean): string {
  * video has started only the centre button shows.
  */
 function renderControls(): string {
-  const button = (name: string, label: string, body: string): string =>
-    `<button class="pc-btn pc-${name}" type="button" aria-label="${label}">${body}</button>`
+  const button = (name: string, key: MessageKey, body: string): string =>
+    `<button class="pc-btn pc-${name}" type="button"${label(key)}>${body}</button>`
   return `<div class="pc">${
-    button('center', 'Play', PLAY_ICON + PAUSE_ICON)
-  }${button('back', 'Back 10 seconds', skipIcon(false))
-  }${button('forward', 'Forward 10 seconds', skipIcon(true))
-  }${button('full', 'Full screen', icon('arrow-expand') + icon('arrow-collapse'))
-  }${button('mute', 'Mute', icon('volume-high') + icon('volume-off'))
+    button('center', 'play', PLAY_ICON + PAUSE_ICON)
+  }${button('back', 'back10', skipIcon(false))
+  }${button('forward', 'forward10', skipIcon(true))
+  }${button('full', 'fullScreen', icon('arrow-expand') + icon('arrow-collapse'))
+  }${button('mute', 'mute', icon('volume-high') + icon('volume-off'))
   }<div class="pc-bar"><span class="pc-time">0:00</span>`
-  + `<div class="pc-track" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div class="pc-fill"></div></div>`
+  + `<div class="pc-track" role="slider" tabindex="0"${label('seek')} aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div class="pc-fill"></div></div>`
   + `<span class="pc-time pc-left">-0:00</span></div>`
   + `</div>`
 }
@@ -242,7 +251,7 @@ function renderPosts(): string {
   if (!posts.length)
     return ''
   return `<section class="posts-section" aria-labelledby="posts-title">`
-    + `<h2 id="posts-title" class="label">Posts <span class="label-count">${posts.length}</span></h2>`
+    + `<h2 id="posts-title" class="label">${text('posts')} <span class="label-count">${posts.length}</span></h2>`
     + `<ul class="posts">${posts.map(renderPost).join('')}</ul></section>`
 }
 
@@ -254,7 +263,7 @@ function renderPost(post: Post): string {
     + `<div class="post-media" data-post-video="${escape(base)}" style="aspect-ratio:${post.width}/${post.height}">`
     + `<img src="${escape(poster)}" alt="" loading="lazy" decoding="async" width="${post.width}" height="${post.height}">`
     + `${renderControls()}</div>`
-    + `<div class="post-info"><p class="post-text">${linkPostText(post.text, url)}</p>`
+    + `<div class="post-info"><p class="post-text" lang="${escape(post.lang ?? 'zh-CN')}">${linkPostText(post.text, url)}</p>`
     + `<a class="post-date" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${post.date}</a>`
     + `</div></li>`
 }
@@ -328,6 +337,62 @@ function icon(id: string, label?: string): string {
     ? `role="img" aria-label="${escape(label)}"><title>${escape(label)}</title>`
     : 'aria-hidden="true">'
   return `<svg class="icon" viewBox="0 0 ${icons.width ?? 24} ${icons.height ?? 24}" ${a11y}${data.body}</svg>`
+}
+
+function msg(key: MessageKey): string {
+  const value = messages[defaultLocale][key]
+  if (value === undefined)
+    throw new Error(`[me:partials] unknown message "${key}"`)
+  return value
+}
+
+/** A UI string in the default locale, swapped client-side for others. */
+function text(key: MessageKey): string {
+  return `<span data-i18n="${key}">${escape(msg(key))}</span>`
+}
+
+/** An aria-label in the default locale, swapped client-side for others. */
+function label(key: MessageKey): string {
+  return ` aria-label="${escape(msg(key))}" data-i18n-label="${key}"`
+}
+
+/**
+ * <head>: picks the locale (saved choice, else the first supported system
+ * language) and marks <html> before first paint. Mirrors src/core/i18n.ts.
+ */
+function renderLocaleDetect(): string {
+  return `<script>(function () {
+  var L = ${JSON.stringify(locales)}, H = ${JSON.stringify(htmlLang)}, l
+  try { l = localStorage.getItem('locale') } catch (e) {}
+  if (L.indexOf(l) < 0) {
+    l = ${JSON.stringify(defaultLocale)}
+    var s = navigator.languages || [navigator.language]
+    for (var i = 0; i < s.length; i++) {
+      var b = String(s[i]).toLowerCase().split('-')[0]
+      if (L.indexOf(b) >= 0) { l = b; break }
+    }
+  }
+  document.documentElement.dataset.locale = l
+  document.documentElement.lang = H[l]
+})()</script>`
+}
+
+/**
+ * End of <body>: swaps the default-locale strings for the chosen locale's
+ * before first paint. Only non-default dictionaries ship inline.
+ */
+function renderLocaleApply(): string {
+  const others = Object.fromEntries(locales.filter(l => l !== defaultLocale).map(l => [l, messages[l]]))
+  return `<script>(function (M) {
+  var m = M[document.documentElement.dataset.locale]
+  if (!m) return
+  document.querySelectorAll('[data-i18n]').forEach(function (e) { e.textContent = m[e.dataset.i18n] })
+  document.querySelectorAll('[data-i18n-label]').forEach(function (e) {
+    var v = m[e.dataset.i18nLabel]
+    e.setAttribute('aria-label', v)
+    if (e.hasAttribute('title')) e.title = v
+  })
+})(${JSON.stringify(others).replaceAll('<', '\\u003c')})</script>`
 }
 
 function escape(value: string): string {

@@ -14,6 +14,8 @@ export interface Post {
   author?: string
   /** Tweet text, without the trailing media link. */
   text: string
+  /** Language of `text`, as a BCP 47 tag; defaults to 'zh-CN'. Fixed so it renders the same in either UI locale. */
+  lang?: string
   /** Day the tweet was posted, YYYY-MM-DD. */
   date: string
   /** Video size, for the card's aspect ratio. */
@@ -83,6 +85,7 @@ export const posts: Post[] = [
     id: '2086304259495297025',
     author: 'screencam_app',
     text: 'Something new is taking shape. 👀',
+    lang: 'en',
     date: '2026-08-09',
     width: 3840,
     height: 2160,

@@ -1,4 +1,5 @@
 import type Lenis from 'lenis'
+import { setLabel } from './core/i18n'
 import { media as queries } from './core/media'
 
 export interface Theater {
@@ -130,7 +131,7 @@ export function createTheater(card: HTMLElement, { lenis, onChange }: {
     layer.className = 'theater'
     layer.setAttribute('role', 'dialog')
     layer.setAttribute('aria-modal', 'true')
-    layer.setAttribute('aria-label', 'Video')
+    setLabel(layer, 'video')
     layer.addEventListener('click', (e) => {
       if (e.target === layer)
         close()

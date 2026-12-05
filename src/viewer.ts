@@ -1,4 +1,5 @@
 import type Lenis from 'lenis'
+import { setLabel } from './core/i18n'
 import { media } from './core/media'
 import { move } from './theater'
 
@@ -204,15 +205,15 @@ export function setupViewer({ lenis }: { lenis: Lenis | null }): void {
     external.href = tile.href
     external.target = '_blank'
     external.rel = 'noopener noreferrer'
-    external.setAttribute('aria-label', 'Open in a new tab')
-    external.title = 'Open in a new tab'
+    external.title = ''
+    setLabel(external, 'openNewTab')
     external.innerHTML = OPEN_ICON
     external.addEventListener('click', () => close())
     const shut = document.createElement('button')
     shut.type = 'button'
     shut.className = 'viewer-btn'
-    shut.setAttribute('aria-label', 'Close')
-    shut.title = 'Close'
+    shut.title = ''
+    setLabel(shut, 'close')
     shut.innerHTML = CLOSE_ICON
     shut.addEventListener('click', () => close())
     bar.append(title, external, shut)
