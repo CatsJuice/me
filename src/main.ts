@@ -1,0 +1,22 @@
+import { startLoop } from './core/loop'
+import { media } from './core/media'
+import { createScroll } from './core/scroll'
+import { setupTheme } from './core/theme'
+import { setupFlows } from './flow'
+import { setupPosts } from './posts'
+import { setupPreviews } from './previews'
+import { setupViewer } from './viewer'
+
+const reduced = media.reducedMotion.matches
+
+const { lenis } = createScroll(!reduced)
+startLoop()
+
+const previews = setupPreviews({ autoplay: !reduced })
+setupFlows()
+const posts = setupPosts({ lenis })
+setupViewer({ lenis })
+setupTheme(document.querySelector('#theme'), () => {
+  previews.syncTheme()
+  posts.syncTheme()
+})

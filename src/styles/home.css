@@ -1,0 +1,653 @@
+@import 'lenis/dist/lenis.css';
+@import './tokens.css';
+@import './base.css';
+
+/* Header */
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 64px;
+  padding: 0 var(--space-page);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.bar-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.bar-actions {
+  display: flex;
+  align-items: center;
+}
+
+.social,
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+
+  .icon {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Layout: Work + Indie on the left, Toys on the right */
+.index {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr);
+  gap: 48px;
+  align-items: start;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 32px var(--space-page) calc(48px + env(safe-area-inset-bottom));
+}
+
+.index-side {
+  display: grid;
+  gap: 40px;
+}
+
+.label {
+  margin-bottom: 8px;
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-muted);
+}
+
+.label-count {
+  opacity: 0.6;
+}
+
+/* Work */
+.favicon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.job-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.job {
+  display: grid;
+  gap: 4px;
+  padding: 12px 0;
+  border-top: 1px solid var(--c-line);
+}
+
+.job-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.job-company {
+  font-weight: 500;
+}
+
+.job-years {
+  font: 12px var(--font-mono);
+  color: var(--c-muted);
+}
+
+.job-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 13px;
+  color: var(--c-muted);
+}
+
+.job-project {
+  color: var(--c-fg);
+  text-decoration: underline;
+  text-decoration-color: var(--c-line);
+  text-underline-offset: 3px;
+}
+
+/* Indie */
+.app {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--c-line);
+}
+
+.app-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--c-tile);
+  border: 1px solid var(--c-line);
+  object-fit: cover;
+}
+
+.app-name {
+  flex-grow: 1;
+  font-weight: 500;
+}
+
+.app-platform {
+  font: 12px var(--font-mono);
+  color: var(--c-muted);
+}
+
+/* Toys */
+.index-toys {
+  display: grid;
+  gap: 32px;
+  align-content: start;
+}
+
+.toys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 16px 10px;
+}
+
+/* Laid out by masonry-flow (src/flow.ts): it places every item and sets the list's height. */
+.toys.flow,
+.posts.flow {
+  display: block;
+}
+
+.toy {
+  display: grid;
+  /* minmax(0, …): a long nowrap name must not widen the column past the cell. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-tile);
+  overflow: hidden;
+  background: var(--thumb-bg, var(--c-tile));
+
+  picture,
+  img,
+  video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* The video stays invisible until frames are actually playing: no blank flash. */
+  video {
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  &.playing video {
+    opacity: 1;
+  }
+
+  &.contain img {
+    padding: 12%;
+    object-fit: contain;
+  }
+}
+
+.toy-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.toy-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toy-kind {
+  font: 11px var(--font-mono);
+  color: var(--c-muted);
+}
+
+.toy-model {
+  display: flex;
+  align-items: center;
+  color: var(--c-muted);
+
+  .icon {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+/* Posts */
+.posts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  align-items: start;
+  gap: 20px 12px;
+}
+
+.post {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 12px;
+}
+
+/*
+ * A post's video player (src/posts.ts): the iOS 27 player's controls on Hanmo's glass. JS sets
+ * --pc-s (scale against the iOS layout), --pc-shown (controls, 0…1) and --pc-dim (dimming, 0…1),
+ * and places each control.
+ */
+.post-media {
+  --pc-s: 1;
+  --pc-shown: 0;
+  --pc-dim: 0;
+
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-tile);
+  background: var(--c-tile);
+  cursor: pointer;
+  outline: none;
+
+
+  img,
+  .pc-video,
+  .pc-glass {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .pc-video {
+    opacity: 0;
+  }
+
+  &.loaded .pc-video {
+    opacity: 1;
+  }
+
+  /* The glass scene is the whole box (video, dimmed, and every control's glass), shown with the controls. */
+  .pc-glass {
+    display: none;
+    pointer-events: none;
+  }
+
+  &.controls .pc-glass {
+    display: block;
+  }
+
+  /* Without the glass: the iOS player's dimming as a plain overlay. */
+  &:not(.glass)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 0.4);
+    opacity: var(--pc-dim);
+    pointer-events: none;
+  }
+}
+
+/* Keeps a card's place in the waterfall while it's in the theater. */
+.post-media-placeholder {
+  width: 100%;
+  border-radius: var(--radius-tile);
+  background: var(--c-tile);
+}
+
+/*
+ * The theater (src/theater.ts): the card grows into the middle of the window over the page,
+ * dimmed and blurred. The blur only reads the still page under it, and only opacity animates.
+ */
+.theater-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(24px) saturate(1.1);
+  opacity: 0;
+  transition: opacity 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: opacity;
+
+  &.shown {
+    opacity: 1;
+  }
+}
+
+.theater {
+  position: fixed;
+  inset: 0;
+  z-index: 101;
+  overscroll-behavior: contain;
+}
+
+/*
+ * A toy open in the site (src/viewer.ts): the window sits at its final place and size; a clip-path
+ * grows it out of the tile, a transform and a filter carry and blur the preview. None of it lays
+ * anything out per frame.
+ */
+.viewer-window {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.viewer-media {
+  position: absolute;
+  transform-origin: 50% 50%;
+  will-change: transform, filter;
+  transition: opacity 0.5s ease;
+
+  .viewer-window.loaded & {
+    opacity: 0;
+  }
+
+  img,
+  video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .viewer-window.contain & img {
+    padding: 12%;
+    object-fit: contain;
+  }
+}
+
+/* It blurs in over the preview; once sharp its filter goes, so nothing draws it through one. */
+.viewer-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--c-bg);
+  opacity: 0;
+  filter: blur(22px);
+  transform: scale(1.04);
+  pointer-events: none;
+  transition:
+    opacity 0.3s ease,
+    filter 0.3s ease,
+    transform 0.3s ease;
+
+  .viewer-window.loaded & {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+    pointer-events: auto;
+    transition:
+      opacity 0.45s ease,
+      filter 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .viewer-window.settled & {
+    filter: none;
+  }
+}
+
+.viewer-bar {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+
+  .viewer.shown & {
+    opacity: 1;
+    transition-delay: 0.12s;
+  }
+}
+
+.viewer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.viewer-host {
+  margin-left: 8px;
+  font-weight: 400;
+  opacity: 0.6;
+}
+
+.viewer-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: rgb(255 255 255 / 0.1);
+  cursor: pointer;
+  transition: background 0.15s;
+
+  &:hover {
+    background: rgb(255 255 255 / 0.2);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+}
+
+.post-media.in-theater {
+  position: absolute;
+  border-radius: 14px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 0.45);
+  will-change: transform;
+
+  &.leaving {
+    border-radius: var(--radius-tile);
+    box-shadow: none;
+  }
+}
+
+.pc {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: var(--pc-shown);
+  pointer-events: none;
+  color: #fff;
+
+  /* Until the video starts only the centre button is there. */
+  .post-media:not(.started) & :is(.pc-back, .pc-forward, .pc-full, .pc-mute, .pc-bar) {
+    display: none;
+  }
+
+  .post-media.controls & :is(.pc-btn, .pc-bar) {
+    pointer-events: auto;
+  }
+
+  svg {
+    /* Opaque ink, alpha on the whole glyph: a rounded glyph's fill and stroke overlap. */
+    opacity: 0.92;
+  }
+}
+
+/* Without the glass: a plain dark frosted disc or bar. */
+.pc-btn,
+.pc-bar {
+  position: absolute;
+  background: rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(12px);
+
+  .glass & {
+    background: none;
+    backdrop-filter: none;
+  }
+}
+
+.pc-btn {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+
+  svg {
+    grid-area: 1 / 1;
+    width: calc(18px * var(--pc-s));
+    height: calc(18px * var(--pc-s));
+  }
+}
+
+.pc-center svg {
+  width: calc(32px * var(--pc-s));
+  height: calc(32px * var(--pc-s));
+}
+
+:is(.pc-back, .pc-forward) svg {
+  width: calc(30px * var(--pc-s));
+  height: calc(30px * var(--pc-s));
+}
+
+/* Each two-state button holds both glyphs; the state picks one. */
+.pc-pause-icon,
+.post-media.playing .pc-play-icon,
+.pc-mute .icon:last-child,
+.post-media.muted .pc-mute .icon:first-child,
+.pc-full .icon:last-child,
+.post-media.full .pc-full .icon:first-child {
+  display: none;
+}
+
+.post-media.playing .pc-pause-icon,
+.post-media.muted .pc-mute .icon:last-child,
+.post-media.full .pc-full .icon:last-child {
+  display: block;
+}
+
+.pc-bar {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--pc-s));
+  padding: 0 calc(14px * var(--pc-s));
+  border-radius: 999px;
+  font-size: calc(13px * var(--pc-s));
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 0.6);
+  cursor: default;
+}
+
+.pc-track {
+  position: relative;
+  flex: 1;
+  height: calc(7px * var(--pc-s));
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.25);
+  cursor: pointer;
+  touch-action: none;
+
+  /* A taller target than the line it draws. */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -10px 0;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+  }
+}
+
+.pc-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: rgb(255 255 255 / 0.9);
+}
+
+.post-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+
+  a:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--c-line);
+    text-underline-offset: 3px;
+  }
+}
+
+.post-mention {
+  color: var(--c-muted);
+
+  &:hover {
+    color: var(--c-fg);
+  }
+}
+
+/* Posts read as a separate block after the toys. */
+.posts-section {
+  margin-top: 24px;
+}
+
+.post-date {
+  justify-self: start;
+  font: 11px var(--font-mono);
+  color: var(--c-muted);
+
+  &:hover {
+    color: var(--c-fg);
+  }
+}
+
+@media (max-width: 900px) {
+  .index {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .toys {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  }
+}

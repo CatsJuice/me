@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>%site.name%</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/src/styles/avatar.css">
+    <!-- Embeddable avatar. Hash params: #dark=true&bg=<css color>&size=<px>. Inline so it applies before first paint. -->
+    <script>
+      (function () {
+        var root = document.documentElement
+        function apply() {
+          var p = new URLSearchParams(location.hash.slice(1))
+          root.classList.toggle('dark', (p.get('dark') || '').toLowerCase() === 'true')
+          root.style.setProperty('--avatar-bg', p.get('bg') || 'transparent')
+          root.style.setProperty('--avatar-size', (Number(p.get('size')) || 36) + 'px')
+        }
+        apply()
+        addEventListener('hashchange', apply)
+      })()
+    </script>
+  </head>
+  <body>
+    <a class="avatar" href="%site.url%" target="_blank" rel="noopener noreferrer">
+      <img src="/imgs/catsjuice-avatar.jpg" alt="%site.name%" draggable="false">
+    </a>
+  </body>
+</html>

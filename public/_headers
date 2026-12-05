@@ -1,0 +1,10 @@
+# Workers Static Assets headers (copied to dist/ by Vite).
+# Media, icons and hashed build output never change in place: a new version gets a new name.
+/media/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/icons/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,9 +1,10 @@
 node_modules
 *.log
 dist
-.output
-.nuxt
 .env
 .idea/
 .vercel
 .DS_Store
+oooo.so.zone
+/media/
+.wrangler

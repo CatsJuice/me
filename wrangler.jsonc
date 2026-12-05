@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // A static site on Workers Static Assets: `pnpm build` writes dist/, `pnpm run deploy` uploads it.
+  "name": "oooo-so",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // /avatar serves avatar.html, as Vercel's cleanUrls did.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "routes": [
+    { "pattern": "oooo.so", "custom_domain": true },
+    { "pattern": "www.oooo.so", "custom_domain": true }
+  ],
+  "workers_dev": true,
+  "preview_urls": false
+}
