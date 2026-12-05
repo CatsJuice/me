@@ -1,3 +1,4 @@
+import { debug } from './core/debug'
 import { setupLocale } from './core/i18n'
 import { startLoop } from './core/loop'
 import { media } from './core/media'
@@ -22,3 +23,6 @@ setupTheme(document.querySelector('#theme'), () => {
   previews.syncTheme()
   posts.syncTheme()
 })
+
+if (debug)
+  void import('./debug-panel').then(m => m.mountDebugPanel())

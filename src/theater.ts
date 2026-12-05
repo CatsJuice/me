@@ -1,6 +1,7 @@
 import type Lenis from 'lenis'
 import { setLabel } from './core/i18n'
 import { media as queries } from './core/media'
+import { springTiming } from './core/spring'
 
 export interface Theater {
   readonly isOpen: boolean
@@ -11,8 +12,6 @@ export interface Theater {
 /** Room between the video and the window's edges, CSS px. */
 const MARGIN = 40
 const MARGIN_NARROW = 12
-const DURATION = 360
-const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
 type Movable = Element & { moveBefore?: (node: Node, child: Node | null) => void }
 
@@ -93,12 +92,13 @@ export function createTheater(card: HTMLElement, { lenis, onChange }: {
     card.style.transformOrigin = '0 0'
     card.style.transform = `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})`
     void card.offsetWidth
-    card.style.transition = `transform ${DURATION}ms ${EASE}, border-radius ${DURATION}ms ${EASE}`
+    const { duration, easing } = springTiming()
+    card.style.transition = `transform ${duration}ms ${easing}, border-radius ${duration}ms ${easing}`
     card.style.transform = ''
     settle = setTimeout(() => {
       card.style.transition = ''
       done?.()
-    }, DURATION)
+    }, duration)
   }
 
   const onResize = (): void => place(stage())

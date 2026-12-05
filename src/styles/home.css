@@ -335,8 +335,18 @@
   outline: none;
 
 
+  /* Poster and video fill the box exactly, as the glass scene draws them (contain, unscaled), so
+     the glass coming in over them on hover doesn't shift them. */
   img,
-  .pc-video,
+  .pc-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    object-fit: contain;
+  }
+
   .pc-glass {
     /* A pixel past every edge (BLEED in posts.ts; the scene is drawn unscaled inside it), so
        a sliver of the undimmed video never shows round the rounded corners. */

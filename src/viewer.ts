@@ -1,14 +1,13 @@
 import type Lenis from 'lenis'
 import { setLabel } from './core/i18n'
 import { media } from './core/media'
+import { springTiming } from './core/spring'
 import { move } from './theater'
 
 /** Room between the window and the screen's edges, CSS px; the bar sits in the top one. */
 const MARGIN = 40
 const MARGIN_NARROW = 12
 const BAR = 44
-const DURATION = 480
-const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 /** The preview's blur while the toy loads, reached as the window finishes growing. */
 const BLUR = 'blur(22px) saturate(1.2)'
 const SHARP = 'blur(0px) saturate(1)'
@@ -103,11 +102,12 @@ export function setupViewer({ lenis }: { lenis: Lenis | null }): void {
     const [a, b] = growing
       ? [small, large]
       : [large, small]
+    const spring = springTiming()
     const timing: KeyframeAnimationOptions = {
       duration: media.reducedMotion.matches
         ? 0
-        : DURATION,
-      easing: EASE,
+        : spring.duration,
+      easing: spring.easing,
       fill: 'forwards',
     }
     for (const animation of state.animations)
