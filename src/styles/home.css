@@ -75,7 +75,7 @@
   flex-shrink: 0;
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: calc(4px * var(--corner-k));
 }
 
 .job-project {
@@ -134,7 +134,7 @@
   flex-shrink: 0;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-k));
   background: var(--c-tile);
   border: 1px solid var(--c-line);
   object-fit: cover;
@@ -247,11 +247,21 @@
   gap: 20px 12px;
 }
 
+/* A post is a card: the video on top, edge to edge, its text and date below on the card's colour. */
 .post {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  overflow: hidden;
   font-size: 12px;
+  border-radius: var(--radius-card);
+  background: var(--c-card);
+  box-shadow: 0 0 0 1px var(--c-line);
+}
+
+.post-info {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
 }
 
 /*
@@ -268,7 +278,7 @@
   display: block;
   width: 100%;
   overflow: hidden;
-  border-radius: var(--radius-tile);
+  border-radius: 0;
   background: var(--c-tile);
   cursor: pointer;
   outline: none;
@@ -277,11 +287,12 @@
   img,
   .pc-video,
   .pc-glass {
+    /* A pixel past every edge (BLEED in posts.ts; the scene is drawn unscaled inside it), so
+       a sliver of the undimmed video never shows round the rounded corners. */
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
+    inset: -1px;
+    width: calc(100% + 2px);
+    height: calc(100% + 2px);
   }
 
   .pc-video {
@@ -316,7 +327,6 @@
 /* Keeps a card's place in the waterfall while it's in the theater. */
 .post-media-placeholder {
   width: 100%;
-  border-radius: var(--radius-tile);
   background: var(--c-tile);
 }
 
@@ -354,7 +364,7 @@
 .viewer-window {
   position: absolute;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner-k));
 }
 
 .viewer-media {
@@ -454,6 +464,7 @@
   height: 34px;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   color: inherit;
   background: rgb(255 255 255 / 0.1);
   cursor: pointer;
@@ -471,12 +482,14 @@
 
 .post-media.in-theater {
   position: absolute;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner-k));
+  /* Clip the video, glass canvas and controls to the corners even while they're composited. */
+  isolation: isolate;
   box-shadow: 0 24px 80px rgb(0 0 0 / 0.45);
   will-change: transform;
 
   &.leaving {
-    border-radius: var(--radius-tile);
+    border-radius: 0;
     box-shadow: none;
   }
 }
@@ -520,9 +533,12 @@
 .pc-btn {
   display: grid;
   place-items: center;
+  /* A drag on a button pulls its glass, not the page. */
+  touch-action: none;
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   color: inherit;
   cursor: pointer;
 
@@ -535,6 +551,8 @@
     grid-area: 1 / 1;
     width: calc(18px * var(--pc-s));
     height: calc(18px * var(--pc-s));
+    /* Held down, the icon rides with the glass (src/press.ts). */
+    transform: var(--press, none);
   }
 }
 
@@ -570,6 +588,7 @@
   gap: calc(10px * var(--pc-s));
   padding: 0 calc(14px * var(--pc-s));
   border-radius: 999px;
+  corner-shape: round;
   font-size: calc(13px * var(--pc-s));
   font-variant-numeric: tabular-nums;
   color: rgb(255 255 255 / 0.6);
@@ -581,6 +600,7 @@
   flex: 1;
   height: calc(7px * var(--pc-s));
   border-radius: 999px;
+  corner-shape: round;
   background: rgb(255 255 255 / 0.25);
   cursor: pointer;
   touch-action: none;
@@ -602,10 +622,13 @@
   width: 0;
   height: 100%;
   border-radius: inherit;
+  corner-shape: round;
   background: rgb(255 255 255 / 0.9);
 }
 
 .post-text {
+  /* Always two lines tall, so cards of one shape are one height and rows line up. */
+  min-height: calc(2lh);
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;

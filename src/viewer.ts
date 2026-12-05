@@ -6,7 +6,6 @@ import { move } from './theater'
 const MARGIN = 40
 const MARGIN_NARROW = 12
 const BAR = 44
-const RADIUS = 14
 const DURATION = 480
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 /** The preview's blur while the toy loads, reached as the window finishes growing. */
@@ -95,7 +94,8 @@ export function setupViewer({ lenis }: { lenis: Lenis | null }): void {
       filter: SHARP,
     }
     const large = {
-      clip: clip(box, box, RADIUS),
+      // The window's own corners (continuous where supported: the clip only approximates them).
+      clip: clip(box, box, Number.parseFloat(getComputedStyle(win).borderTopLeftRadius) || 14),
       transform: `scale(${BLEED})`,
       filter: BLUR,
     }
@@ -132,8 +132,11 @@ export function setupViewer({ lenis }: { lenis: Lenis | null }): void {
     const rect = stage()
     place(win, rect)
     place(shown, cover(rect, aspect))
-    for (const animation of current.animations)
-      animation.finish()
+    for (const animation of current.animations) {
+      // A cancelled one (the clip, once grown) stays cancelled.
+      if (animation.playState !== 'idle')
+        animation.finish()
+    }
   }
 
   const onKey = (e: KeyboardEvent): void => {
@@ -284,6 +287,9 @@ export function setupViewer({ lenis }: { lenis: Lenis | null }): void {
     }, { once: true })
     void state.animations[0]!.finished.then(() => {
       grown = true
+      // Grown: the window's own (continuous) corners clip it from here, not the round clip-path.
+      if (current === state)
+        state.animations[0]!.cancel()
       reveal()
     }, () => {})
     frame.src = url

@@ -3,6 +3,7 @@ import type { Glass, GlassShape } from './glass'
 import type { Theater } from './theater'
 import { media } from './core/media'
 import { videoExtension } from './core/video'
+import { Press } from './press'
 import { createTheater } from './theater'
 
 export interface Posts {
@@ -18,6 +19,8 @@ const TINT: [number, number, number, number] = [0, 0, 0, 0.4]
 const FADE_MS = 200
 /** While playing, controls hide after the pointer rests this long. */
 const IDLE_MS = 3000
+/** CSS px the glass canvas runs past the card on every side (matches .pc-glass in home.css). */
+const BLEED = 1
 /** The arrow keys and skip buttons move by this much, seconds. */
 const SKIP_S = 10
 
@@ -59,6 +62,15 @@ interface Layout {
   rects: Record<'center' | 'back' | 'forward' | 'full' | 'mute' | 'bar', GlassShape>
 }
 
+const ROUND_KEYS = [
+  'center',
+  'back',
+  'forward',
+  'full',
+  'mute',
+] as const
+type RoundKey = typeof ROUND_KEYS[number]
+
 class Player {
   private readonly image: HTMLImageElement
   private readonly controls: HTMLElement
@@ -71,6 +83,8 @@ class Player {
   private glass?: Glass
   private canvas?: HTMLCanvasElement
   private layout?: Layout
+  /** The box as laid out, fractional and untransformed (clientWidth rounds, a rect is transformed). */
+  private size = { width: 0, height: 0 }
   private background: [number, number, number, number] = [0, 0, 0, 1]
 
   /** Controls shown, 0…1, and where it's heading. */
@@ -78,6 +92,8 @@ class Player {
   private target = 0
   private hovering = false
   private scrubbing = false
+  /** Was playing when a drag on the track began: plays again once it's let go. */
+  private resume = false
   private idleTimer?: ReturnType<typeof setTimeout>
   private frame = 0
   private last = 0
@@ -85,6 +101,11 @@ class Player {
   private dirty = true
 
   private readonly theater: Theater
+  /** The round buttons, each held down and let go with its own springs. */
+  private readonly presses = new Map<RoundKey, Press>(ROUND_KEYS.map(key => [
+    key,
+    new Press(),
+  ]))
 
   constructor(private readonly root: HTMLElement, lenis: Lenis | null) {
     this.theater = createTheater(root, {
@@ -103,7 +124,9 @@ class Player {
     this.left = root.querySelector('.pc-left')!
     root.tabIndex = -1
     this.bind()
-    new ResizeObserver(() => {
+    new ResizeObserver(([entry]) => {
+      if (entry)
+        this.size = { width: entry.contentRect.width, height: entry.contentRect.height }
       this.place()
       this.redraw()
     }).observe(root)
@@ -191,12 +214,18 @@ class Player {
         this.video.muted = !this.video.muted
     })
     on(root.querySelector('.pc-full')!, 'click', () => this.fullscreen())
+    for (const key of ROUND_KEYS)
+      this.bindPress(key)
 
     on(track, 'pointerdown', (e) => {
       if (!this.video?.duration)
         return
       this.scrubbing = true
       track.setPointerCapture(e.pointerId)
+      // As on iOS: the video holds still under the finger and plays on from where it's let go.
+      this.resume = !this.video.paused
+      if (this.resume)
+        this.video.pause()
       this.seekTo(e)
       this.show()
     })
@@ -208,6 +237,10 @@ class Player {
       if (!this.scrubbing)
         return
       this.scrubbing = false
+      if (this.resume) {
+        this.resume = false
+        void this.video?.play().catch(() => {})
+      }
       if (HOVER.matches && !this.hovering)
         this.hide()
       else
@@ -224,6 +257,78 @@ class Player {
           : 5)
       }
     })
+  }
+
+  /** Held down, the button's glass swells, lights up and follows the finger (src/press.ts). */
+  private bindPress(key: RoundKey): void {
+    const button = this.root.querySelector<HTMLElement>(`.pc-${key}`)!
+    const press = this.presses.get(key)!
+    let cancelled = false
+    const at = (e: PointerEvent): { x: number, y: number } => {
+      // In box px, whatever transform the card is under (growing into the theater).
+      const r = this.root.getBoundingClientRect()
+      const kx = (this.size.width || r.width) / r.width
+      const ky = (this.size.height || r.height) / r.height
+      return { x: (e.clientX - r.left) * kx, y: (e.clientY - r.top) * ky }
+    }
+    const shape = (): GlassShape | undefined => this.layout?.rects[key]
+    // The pointer held down, if any. Moves and the let-go are listened for on the window as well as
+    // through capture: however the press ends (let go off the card, off the window, the capture
+    // lost, the window left), it ends, and never stays held.
+    let held: number | undefined
+    let last = { x: 0, y: 0 }
+    const move = (e: PointerEvent): void => {
+      const rect = shape()
+      if (e.pointerId !== held || !rect)
+        return
+      last = at(e)
+      press.move(rect, last.x, last.y)
+      this.run()
+    }
+    const release = (e: Event): void => {
+      if (held === undefined)
+        return
+      if (e instanceof PointerEvent && e.type !== 'lostpointercapture' && e.pointerId !== held)
+        return
+      held = undefined
+      removeEventListener('pointermove', move, true)
+      removeEventListener('pointerup', release, true)
+      removeEventListener('pointercancel', release, true)
+      removeEventListener('blur', release)
+      if (e instanceof PointerEvent && e.type === 'pointerup')
+        last = at(e)
+      const inside = press.up(shape(), last.x, last.y)
+      cancelled = !inside || e.type !== 'pointerup'
+      this.run()
+    }
+    button.addEventListener('pointerdown', (e) => {
+      const rect = shape()
+      if (e.button !== 0 || !rect || held !== undefined)
+        return
+      held = e.pointerId
+      try {
+        button.setPointerCapture(e.pointerId)
+      }
+      catch {}
+      last = at(e)
+      press.down(rect, last.x, last.y)
+      cancelled = false
+      addEventListener('pointermove', move, true)
+      addEventListener('pointerup', release, true)
+      addEventListener('pointercancel', release, true)
+      addEventListener('blur', release)
+      this.show()
+      this.run()
+    })
+    button.addEventListener('lostpointercapture', release)
+    // Dragged off and let go: no press, as on iOS.
+    button.addEventListener('click', (e) => {
+      if (cancelled) {
+        cancelled = false
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    }, { capture: true })
   }
 
   private key(e: KeyboardEvent): void {
@@ -307,6 +412,11 @@ class Player {
       this.run()
     })
     video.addEventListener('pause', () => {
+      // Held for a drag on the track: still playing, as far as the controls go.
+      if (this.resume) {
+        this.redraw()
+        return
+      }
       this.root.classList.remove('playing')
       this.label()
       clearTimeout(this.idleTimer)
@@ -394,10 +504,16 @@ class Player {
 
   private tick(now: number): void {
     this.frame = 0
+    const dt = Math.max(0, now - this.last) / 1000
     const step = media.reducedMotion.matches
       ? 1
       : (now - this.last) / FADE_MS
     this.last = now
+    let pressing = false
+    for (const press of this.presses.values()) {
+      if (press.step(dt))
+        pressing = true
+    }
     const moving = this.shown !== this.target
     if (moving) {
       this.shown = this.target > this.shown
@@ -408,9 +524,10 @@ class Player {
     const live = !!video && !video.paused
     if (live)
       this.tickTime()
-    this.paint(moving || this.dirty, live)
-    this.dirty = false
-    if (this.shown !== this.target || (live && this.shown > 0))
+    this.paint(moving || this.dirty || pressing, live)
+    // One more frame once the springs settle, to draw them at rest.
+    this.dirty = pressing
+    if (this.shown !== this.target || (live && this.shown > 0) || pressing)
       this.frame = requestAnimationFrame(t => this.tick(t))
   }
 
@@ -424,6 +541,8 @@ class Player {
     root.style.setProperty('--pc-shown', String(shown))
     root.style.setProperty('--pc-dim', String(dimming))
     root.classList.toggle('controls', shown > 0)
+    for (const [key, press] of this.presses)
+      root.querySelector<HTMLElement>(`.pc-${key}`)!.style.setProperty('--press', press.transform || 'none')
 
     const { canvas, glass, layout } = this
     if (!canvas || !glass || !layout || shown === 0 || (!changed && !live))
@@ -432,15 +551,17 @@ class Player {
     const source = video && video.readyState >= 2
       ? video
       : this.image
-    const shapes = this.started
+    const rects = this.started
       ? Object.values(layout.rects)
       : [layout.rects.center]
+    const shapes = rects.map(r => this.presses.get(r.key as RoundKey)?.apply(r) ?? r)
     try {
       glass.scene({
         target: canvas,
         source,
         fresh: source === video,
-        box: { width: root.clientWidth, height: root.clientHeight },
+        box: this.size,
+        bleed: BLEED,
         background: this.background,
         dim: 1 - (1 - DIM) * dimming,
         strength: shown,
@@ -466,8 +587,8 @@ class Player {
 
   /** Places every control as the iOS player does, scaled to the card. */
   private place(): void {
-    const w = this.root.clientWidth
-    const h = this.root.clientHeight
+    const w = this.size.width || this.root.clientWidth
+    const h = this.size.height || this.root.clientHeight
     if (!w || !h)
       return
     const s = Math.min(1, Math.max(0.6, Math.min(w / 360, h / 210)))

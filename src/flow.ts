@@ -36,8 +36,8 @@ export function setupFlows(): void {
     createMasonryFlow(posts, {
       ...motion,
       width: `220,${FILL}`,
-      gapX: 12,
-      gapY: 20,
+      // Cards: one gap all round, so the space between any two is the same.
+      gap: 16,
     })
   }
 }

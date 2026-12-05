@@ -254,9 +254,9 @@ function renderPost(post: Post): string {
     + `<div class="post-media" data-post-video="${escape(base)}" style="aspect-ratio:${post.width}/${post.height}">`
     + `<img src="${escape(poster)}" alt="" loading="lazy" decoding="async" width="${post.width}" height="${post.height}">`
     + `${renderControls()}</div>`
-    + `<p class="post-text">${linkPostText(post.text, url)}</p>`
+    + `<div class="post-info"><p class="post-text">${linkPostText(post.text, url)}</p>`
     + `<a class="post-date" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${post.date}</a>`
-    + `</li>`
+    + `</div></li>`
 }
 
 const mediaRoot = join(import.meta.dirname, '../media')

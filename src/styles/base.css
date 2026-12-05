@@ -42,7 +42,7 @@ h2 {
 :focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;
-  border-radius: 4px;
+  border-radius: calc(4px * var(--corner-k));
 }
 
 @media (prefers-reduced-motion: reduce) {
