@@ -219,7 +219,7 @@ export const projects: Project[] = [
     id: 22,
     name: 'Car Wash',
     kind: 'web',
-    url: 'https://catsjuice.github.io/car-wash/',
+    url: 'https://car-wash.oooo.so',
     video: 'car-wash',
     model: 'claude',
     github: 'https://github.com/CatsJuice/car-wash',
