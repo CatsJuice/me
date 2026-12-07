@@ -546,6 +546,8 @@ const surf: Egg = {
     const critters = stage.layer2d({ place: 'back' })
     // Over the boards: the water lapping at their edges and the foam clinging round them.
     const lap = stage.layer2d({ place: 'front', fade: 600 })
+    // Over everything, boards included: the gulls in the air.
+    const sky = stage.layer2d({ place: 'front' })
     const crabs: Crab[] = []
     const gulls: Gull[] = []
     for (let i = 0, n = 2 + Math.round(W / 700); i < n; i++) {
@@ -863,7 +865,8 @@ const surf: Egg = {
       if (beach.ball)
         moveBall(beach.ball, step, ground, beach.solids, beach.umbrellas)
 
-      // Low to high: crabs, people, the ball, umbrellas over them, gulls over all.
+      // Low to high: crabs, people, the ball, umbrellas over them, gulls on the sand over all; the
+      // gulls in the air go over the boards too, on a layer of their own.
       const cx = critters.ctx
       cx.clearRect(0, 0, W, H)
       for (const c of crabs) {
@@ -882,17 +885,24 @@ const surf: Egg = {
         drawUmbrella(cx, u, step)
       if (beach.ball && beach.ball.z >= 30)
         drawBall(cx, beach.ball, night)
+      const sx = sky.ctx
+      sx.clearRect(0, 0, W, H)
       for (const g of gulls) {
-        cx.save()
-        cx.translate(g.x, g.y - g.height * 0.15)
-        cx.rotate(g.heading + Math.PI / 2)
+        // Up off the sand it's above the boards.
+        const ctx = g.height > 2 || g.flying > 0.5
+          ? sx
+          : cx
+        ctx.save()
+        ctx.translate(g.x, g.y - g.height * 0.15)
+        ctx.rotate(g.heading + Math.PI / 2)
         // Higher is nearer: a little bigger.
-        drawGull(cx, g.size * (1 + g.height * 0.0015), g.flap, g.flying, g.height)
-        cx.restore()
+        drawGull(ctx, g.size * (1 + g.height * 0.0015), g.flap, g.flying, g.height)
+        ctx.restore()
       }
       if (mask) {
-        // Only the beach needs it: below the sand there's nothing on this layer but passing gulls.
+        // Only the beach needs it: below the sand there's nothing on these layers but passing gulls.
         nightfall(cx, W, H, mask, sandBottom + TUNE.runup + 60)
+        nightfall(sx, W, H, mask, sandBottom + TUNE.runup + 60)
         beach.glow(cx, time)
       }
       if (beach.fire && night)
