@@ -25,6 +25,10 @@ const EGGS: EggEntry[] = [
     id: 'vacuum',
     load: () => import('./vacuum'),
   },
+  {
+    id: 'snow',
+    load: () => import('./snow'),
+  },
 ]
 
 const LAST_KEY = 'egg:last'
@@ -141,6 +145,12 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
     hint.className = 'egg-hint'
     hint.textContent = t(key)
     document.body.append(hint)
+    // Only a reminder at the start: it fades in (CSS, done by 1s), stays 2s, and goes.
+    const el = hint
+    setTimeout(() => {
+      if (hint === el)
+        hideHint()
+    }, 3000)
   }
 
   function hideHint(): void {

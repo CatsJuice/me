@@ -1,6 +1,6 @@
 /**
  * Sounds for the eggs, synthesised on the spot with Web Audio (no files to fetch): a coin, motors,
- * the claw's clack, boxes knocking about, a jingle for a prize, and a vacuum cleaner. Start it from
+ * the claw's clack, boxes knocking about, a jingle for a prize, a vacuum cleaner, and wind and snow. Start it from
  * a user gesture.
  */
 export class Sfx {
@@ -9,6 +9,7 @@ export class Sfx {
   private readonly noise: AudioBuffer | null
   private motor: { osc: OscillatorNode, hum: OscillatorNode, gain: GainNode, filter: BiquadFilterNode, lfo: OscillatorNode } | null = null
   private vac: { air: GainNode, band: BiquadFilterNode, whine: OscillatorNode, whineGain: GainNode, src: AudioBufferSourceNode } | null = null
+  private gale: { gain: GainNode, filter: BiquadFilterNode } | null = null
   muted = false
 
   constructor() {
@@ -319,6 +320,42 @@ export class Sfx {
     const n = 4 + Math.round(Math.max(0, Math.min(1, size)) * 4)
     for (let i = 0; i < n; i++)
       this.burst(t + i * (0.045 + Math.random() * 0.03), 0.014, 0.35 * (1 - i / n), 'bandpass', 1800 + Math.random() * 2200, 4)
+  }
+
+  /** Wind: a soft, low rush; `level` 0–1 is how hard it blows. */
+  wind(level: number): void {
+    const { ctx, out, noise } = this
+    if (!ctx || !out || !noise)
+      return
+    if (!this.gale) {
+      if (level <= 0)
+        return
+      const src = ctx.createBufferSource()
+      src.buffer = noise
+      src.loop = true
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = 300
+      filter.Q.value = 1.2
+      const gain = ctx.createGain()
+      gain.gain.value = 0
+      src.connect(filter).connect(gain).connect(out)
+      src.start()
+      this.gale = { gain, filter }
+    }
+    const l = Math.max(0, Math.min(1, level))
+    const t = this.now
+    this.gale.gain.gain.setTargetAtTime(l * 0.16, t, 0.5)
+    this.gale.filter.frequency.setTargetAtTime(220 + l * 620, t, 0.5)
+  }
+
+  /** Snow knocked about: a soft hush, bigger ones lower and longer. */
+  puff(size: number): void {
+    const k = Math.max(0, Math.min(1, size))
+    const t = this.now
+    this.burst(t, 0.1 + k * 0.28, 0.1 + k * 0.3, 'lowpass', 1500 - k * 800, 0.7)
+    if (k > 0.4)
+      this.tone('sine', 120, t, 0.18, 0.12 * k, 60)
   }
 
   dispose(): void {

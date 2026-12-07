@@ -320,6 +320,33 @@ export function createHanmoDemo(canvas: HTMLCanvasElement): Demo | null {
     gl!.drawArrays(gl!.TRIANGLES, 0, 3)
   }
 
+  /**
+   * Something small falling in at (x, y), CSS px in the card (the snow egg's flakes): a little dip
+   * that the wave pass spreads into rings. Only on the ink, and only while the scene runs; the
+   * event is cancelled to say it went in.
+   */
+  canvas.addEventListener('splash', (e) => {
+    const { x, y, size } = (e as CustomEvent<{ x: number, y: number, size: number }>).detail
+    if (!raf || !W || insetOf(x, y) <= POOL + 2 || x <= SHORE * W + 6)
+      return
+    e.preventDefault()
+    const r = Math.max(2.5, size * 1.3)
+    const amount = -0.12 * Math.min(1.6, size / 2.2)
+    const reach = Math.ceil(r * 2.5 / CELL)
+    const cx = Math.round(x / CELL)
+    const cy = Math.round(y / CELL)
+    for (let gy = Math.max(1, cy - reach); gy <= Math.min(rows - 2, cy + reach); gy++) {
+      for (let gx = Math.max(1, cx - reach); gx <= Math.min(cols - 2, cx + reach); gx++) {
+        const i = gy * cols + gx
+        if (!pool[i])
+          continue
+        const dx = gx * CELL - x
+        const dy = gy * CELL - y
+        h[i] = h[i]! + amount * Math.exp(-(dx * dx + dy * dy) / (r * r))
+      }
+    }
+  })
+
   const host: HTMLElement = canvas.closest('a') ?? canvas
   host.addEventListener('pointermove', (e) => {
     if (!raf || !W)

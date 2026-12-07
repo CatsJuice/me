@@ -41,6 +41,7 @@ const en = {
   eggHintBoom: 'Click empty space for another missile · drag things around · Esc puts them back',
   eggHintClaw: 'Click a box to grab it, or Arrows / WASD + Space · drag to look around · M mutes · Esc puts it back',
   eggHintVacuum: 'Click to switch it on or off, or hold to run it · sweep it over things · Esc puts them back',
+  eggHintSnow: 'Sweep the snow off with the cursor · click something to shake it clean · Esc puts it back',
 }
 
 export type MessageKey = keyof typeof en
@@ -75,5 +76,6 @@ export const messages: Record<Locale, Record<MessageKey, string>> = {
     eggHintBoom: '点空白处再投一枚 · 可以拖拽 · 按 Esc 或再点彩蛋复原',
     eggHintClaw: '点箱子自动抓，或方向键 / WASD + 空格 · 拖动转视角 · M 静音 · Esc 复原',
     eggHintVacuum: '点击开关吸尘器，或按住吸、松开停 · 扫过去就吸走 · Esc 复原',
+    eggHintSnow: '用鼠标扫掉积雪 · 点一下把雪抖掉 · Esc 复原',
   },
 }

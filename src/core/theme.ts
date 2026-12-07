@@ -29,9 +29,42 @@ export function applyThemedSources(): void {
     source.media = media
 }
 
+/** The page's theme hook, kept for `forceTheme`. */
+let changed = (): void => {}
+/** The theme classes html had before `forceTheme` took over, while it holds. */
+let forced: Theme[] | null = null
+
+/**
+ * Puts the page in `theme` for a while without saving it (an easter egg that only reads in the
+ * dark); `null` gives back what was there. A toggle in between is the reader's choice and stands.
+ */
+export function forceTheme(theme: Theme | null): void {
+  if (theme) {
+    forced ??= (['light', 'dark'] as const).filter(t => root.classList.contains(t))
+    if (root.classList.contains(theme) && !root.classList.contains(theme === 'dark'
+      ? 'light'
+      : 'dark')) {
+      return
+    }
+    root.classList.remove('light', 'dark')
+    root.classList.add(theme)
+  }
+  else {
+    if (!forced)
+      return
+    root.classList.remove('light', 'dark')
+    root.classList.add(...forced)
+    forced = null
+  }
+  applyThemedSources()
+  changed()
+}
+
 /** Wires the toggle button; `onChange` fires on manual toggles and system changes. */
 export function setupTheme(button: HTMLElement | null, onChange: () => void): void {
+  changed = onChange
   button?.addEventListener('click', () => {
+    forced = null
     const next: Theme = isDark()
       ? 'light'
       : 'dark'
