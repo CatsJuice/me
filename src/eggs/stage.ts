@@ -5,11 +5,11 @@ import { isDark } from '../core/theme'
 
 export type PieceKind = 'card' | 'text' | 'chrome'
 
-/** What counts as each kind of piece. The egg button itself is never lent out. */
+/** What counts as each kind of piece. The egg button and the sound switch are never lent out. */
 const KINDS: Record<PieceKind, string> = {
   card: '.toys > li, .posts > li, .app-item',
   text: '.label, .job',
-  chrome: '.bar-name, .bar-actions > :not(#egg)',
+  chrome: '.bar-name, .bar-actions > :not(#egg, #sound)',
 }
 
 /** Text whose box spans its column: shrunk to the text while lent out, so it moves as a word. */

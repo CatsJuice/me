@@ -2,6 +2,7 @@ import type { Town } from './snow-town'
 import type { Piece, Stage } from './stage'
 import type { Cleanup, Egg } from './types'
 import { forceTheme } from '../core/theme'
+import musicUrl from './assets/snow-music.m4a?url'
 import { Sfx } from './sfx'
 
 /**
@@ -544,6 +545,8 @@ const snow: Egg = {
     forceTheme('dark')
     stage.signal.addEventListener('abort', () => forceTheme(null), { once: true })
     const sfx = new Sfx()
+    // A little Christmas guitar under the wind (Pixabay, andriig), fading in once it's loaded.
+    sfx.music(musicUrl, 0.28)
     const layer = stage.layerGL({ maxDpr: 2 })
     if (!layer) {
       sfx.dispose()

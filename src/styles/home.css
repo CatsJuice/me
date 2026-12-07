@@ -910,6 +910,35 @@
   }
 }
 
+/* The eggs' sound switch: only there while one is making sound. Pressed is muted. */
+#sound {
+  animation: sound-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  &[hidden] {
+    display: none;
+  }
+
+  .sound-off,
+  &[aria-pressed='true'] .sound-on {
+    display: none;
+  }
+
+  &[aria-pressed='true'] .sound-off {
+    display: contents;
+  }
+
+  .sound-on {
+    display: contents;
+  }
+}
+
+@keyframes sound-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
 .egg-on {
   overscroll-behavior: none;
   touch-action: none;

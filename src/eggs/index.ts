@@ -2,6 +2,7 @@ import type Lenis from 'lenis'
 import type { MessageKey } from '../data/i18n'
 import type { Cleanup, Egg, EggEntry } from './types'
 import { setLabel, t } from '../core/i18n'
+import { sound } from './sfx'
 import { Stage } from './stage'
 
 /**
@@ -178,6 +179,21 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
       }
     }, { capture: true })
     s.on(document, 'dragstart', e => e.preventDefault(), { capture: true })
+  }
+
+  // The sound switch, next to the egg: there only while an egg is making sound. Pressed is muted.
+  const speaker = document.querySelector<HTMLButtonElement>('#sound')
+  if (speaker) {
+    const show = (): void => {
+      speaker.hidden = !sound.playing
+      speaker.setAttribute('aria-pressed', String(sound.muted))
+      setLabel(speaker, sound.muted
+        ? 'unmute'
+        : 'mute')
+    }
+    sound.watch(show)
+    show()
+    speaker.addEventListener('click', () => sound.mute(!sound.muted))
   }
 
   button.addEventListener('click', () => {

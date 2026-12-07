@@ -696,7 +696,7 @@ const claw: Egg = {
     const bar = document.querySelector<HTMLElement>('.bar')
     if (bar)
       stage.style(bar, { 'z-index': '75' })
-    stage.hide('.bar-name, .bar-actions > :not(#egg)')
+    stage.hide('.bar-name, .bar-actions > :not(#egg, #sound)')
 
     const canvas = document.createElement('canvas')
     canvas.className = 'egg-layer'
@@ -1477,7 +1477,7 @@ const claw: Egg = {
     let drag: { x: number, y: number, yaw: number, pitch: number, id: number } | null = null
     stage.style(document.body, { cursor: 'grab' })
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('#egg')))
+      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('#egg, #sound')))
         return
       e.preventDefault()
       drag = {
@@ -1595,7 +1595,7 @@ const claw: Egg = {
       press = { x: e.clientX, y: e.clientY }
     })
     stage.on(window, 'pointerup', (e) => {
-      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5 && !(e.target instanceof Element && e.target.closest('#egg'))) {
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5 && !(e.target instanceof Element && e.target.closest('#egg, #sound'))) {
         const box = boxAt(e.clientX, e.clientY)
         // One still in the case: go and get it (and play its video meanwhile).
         if (box && box.body && !box.won && !leaving)

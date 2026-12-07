@@ -1,8 +1,57 @@
 /**
  * Sounds for the eggs, synthesised on the spot with Web Audio (no files to fetch): a coin, motors,
- * the claw's clack, boxes knocking about, a jingle for a prize, a vacuum cleaner, and wind and snow. Start it from
+ * the claw's clack, boxes knocking about, a jingle for a prize, a vacuum cleaner, wind and snow, things blowing up, and music. Start it from
  * a user gesture.
  */
+const MUTED_KEY = 'egg-muted'
+const VOLUME = 0.55
+
+/** Every Sfx playing now, and who wants to hear when that or the mute changes. */
+const live = new Set<Sfx>()
+const watchers = new Set<() => void>()
+let muted = false
+try {
+  muted = localStorage.getItem(MUTED_KEY) === '1'
+}
+catch {}
+
+/**
+ * The eggs' sound, all of it: on or off (kept for next time), and whether anything is making any
+ * (the header shows a switch then).
+ */
+export const sound = {
+  get muted(): boolean {
+    return muted
+  },
+  get playing(): boolean {
+    return live.size > 0
+  },
+  mute(on: boolean): void {
+    if (on === muted)
+      return
+    muted = on
+    try {
+      localStorage.setItem(MUTED_KEY, on
+        ? '1'
+        : '0')
+    }
+    catch {}
+    for (const s of live)
+      s.follow()
+    for (const w of watchers)
+      w()
+  },
+  watch(fn: () => void): () => void {
+    watchers.add(fn)
+    return () => watchers.delete(fn)
+  },
+}
+
+function changed(): void {
+  for (const w of watchers)
+    w()
+}
+
 export class Sfx {
   private readonly ctx: AudioContext | null
   private readonly out: GainNode | null
@@ -10,7 +59,10 @@ export class Sfx {
   private motor: { osc: OscillatorNode, hum: OscillatorNode, gain: GainNode, filter: BiquadFilterNode, lfo: OscillatorNode } | null = null
   private vac: { air: GainNode, band: BiquadFilterNode, whine: OscillatorNode, whineGain: GainNode, src: AudioBufferSourceNode } | null = null
   private gale: { gain: GainNode, filter: BiquadFilterNode } | null = null
-  muted = false
+  /** Music goes through its own gain, so it can fade in and out slowly while the effects cut. */
+  private readonly band: GainNode | null
+  private tune: { src: AudioBufferSourceNode, level: number } | null = null
+  private gone = false
 
   constructor() {
     let ctx: AudioContext | null = null
@@ -21,15 +73,25 @@ export class Sfx {
     this.ctx = ctx
     if (!ctx) {
       this.out = null
+      this.band = null
       this.noise = null
       return
     }
     void ctx.resume()
     this.out = ctx.createGain()
-    this.out.gain.value = 0.55
+    this.out.gain.value = muted
+      ? 0
+      : VOLUME
     // A little room, so it doesn't sound like it's inside the headphones.
     const comp = ctx.createDynamicsCompressor()
     this.out.connect(comp).connect(ctx.destination)
+    this.band = ctx.createGain()
+    this.band.gain.value = muted
+      ? 0
+      : 1
+    this.band.connect(ctx.destination)
+    live.add(this)
+    changed()
     const len = ctx.sampleRate
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate)
     const data = this.noise.getChannelData(0)
@@ -37,10 +99,56 @@ export class Sfx {
       data[i] = Math.random() * 2 - 1
   }
 
+  get muted(): boolean {
+    return muted
+  }
+
+  /** Sound on or off, for every egg (the header's switch does the same). */
   toggle(): void {
-    this.muted = !this.muted
-    if (this.ctx && this.out)
-      this.out.gain.setTargetAtTime(this.muted ? 0 : 0.55, this.ctx.currentTime, 0.02)
+    sound.mute(!muted)
+  }
+
+  /** Takes up the mute: effects cut at once, music fades. */
+  follow(): void {
+    const { ctx, out, band } = this
+    if (!ctx || !out || !band || this.gone)
+      return
+    const t = ctx.currentTime
+    out.gain.setTargetAtTime(muted
+      ? 0
+      : VOLUME, t, 0.02)
+    band.gain.cancelScheduledValues(t)
+    band.gain.setValueAtTime(band.gain.value, t)
+    band.gain.linearRampToValueAtTime(muted
+      ? 0
+      : 1, t + (muted
+      ? 0.9
+      : 1.4))
+  }
+
+  /** Music under it all, looped, fading in once it's loaded; `level` 0–1. */
+  music(url: string, level = 0.3): void {
+    const { ctx, band } = this
+    if (!ctx || !band || this.tune)
+      return
+    void fetch(url)
+      .then(r => r.arrayBuffer())
+      .then(data => ctx.decodeAudioData(data))
+      .then((buffer) => {
+        if (this.gone || this.tune)
+          return
+        const src = ctx.createBufferSource()
+        src.buffer = buffer
+        src.loop = true
+        const g = ctx.createGain()
+        const t = ctx.currentTime
+        g.gain.setValueAtTime(0, t)
+        g.gain.linearRampToValueAtTime(level, t + 3)
+        src.connect(g).connect(band)
+        src.start(t)
+        this.tune = { src, level }
+      })
+      .catch(() => {})
   }
 
   private get now(): number {
@@ -349,6 +457,92 @@ export class Sfx {
     this.gale.filter.frequency.setTargetAtTime(220 + l * 620, t, 0.5)
   }
 
+  /** A missile coming down for `dur` s: a falling whistle over a rising hiss of air. */
+  incoming(dur: number): void {
+    const { ctx, out, noise } = this
+    if (!ctx || !out || !noise)
+      return
+    const t = this.now
+    const end = t + dur
+    const osc = ctx.createOscillator()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(1900, t)
+    osc.frequency.exponentialRampToValueAtTime(420, end)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.05, t + dur * 0.35)
+    g.gain.exponentialRampToValueAtTime(0.11, end - 0.04)
+    g.gain.exponentialRampToValueAtTime(0.0001, end)
+    osc.connect(g).connect(out)
+    osc.start(t)
+    osc.stop(end + 0.02)
+    const air = ctx.createBufferSource()
+    air.buffer = noise
+    air.loop = true
+    const band = ctx.createBiquadFilter()
+    band.type = 'bandpass'
+    band.Q.value = 1.5
+    band.frequency.setValueAtTime(3200, t)
+    band.frequency.exponentialRampToValueAtTime(900, end)
+    const ag = ctx.createGain()
+    ag.gain.setValueAtTime(0.0001, t)
+    ag.gain.exponentialRampToValueAtTime(0.07, end - 0.04)
+    ag.gain.exponentialRampToValueAtTime(0.0001, end)
+    air.connect(band).connect(ag).connect(out)
+    air.start(t)
+    air.stop(end + 0.02)
+  }
+
+  /**
+   * The blast: a sharp crack, a deep thump you feel more than hear, a roar rolling off into a long
+   * low rumble, and debris pattering down after.
+   */
+  explode(): void {
+    const { ctx, out, noise } = this
+    if (!ctx || !out || !noise)
+      return
+    const t = this.now
+    this.burst(t, 0.09, 1, 'highpass', 1800, 0.7)
+    this.burst(t, 0.25, 0.9, 'bandpass', 900, 0.8)
+    this.tone('sine', 85, t, 1.1, 0.9, 26)
+    this.tone('triangle', 140, t, 0.45, 0.35, 45)
+    // the roar and the rumble, one long swept noise
+    const src = ctx.createBufferSource()
+    src.buffer = noise
+    src.loop = true
+    const low = ctx.createBiquadFilter()
+    low.type = 'lowpass'
+    low.Q.value = 0.9
+    low.frequency.setValueAtTime(2600, t)
+    low.frequency.exponentialRampToValueAtTime(420, t + 0.5)
+    low.frequency.exponentialRampToValueAtTime(110, t + 3.2)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(1.1, t + 0.015)
+    g.gain.exponentialRampToValueAtTime(0.35, t + 0.6)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.6)
+    src.connect(low).connect(g).connect(out)
+    src.start(t, Math.random() * 0.5)
+    src.stop(t + 3.7)
+    // bits coming down
+    for (let i = 0; i < 26; i++) {
+      const at = t + 0.35 + Math.random() ** 1.6 * 1.8
+      this.burst(at, 0.02 + Math.random() * 0.04, 0.06 + Math.random() * 0.12, 'bandpass', 1500 + Math.random() * 3500, 3)
+    }
+  }
+
+  /** Fire crackling: one snap. */
+  crackle(): void {
+    const t = this.now
+    this.burst(t, 0.012 + Math.random() * 0.03, 0.08 + Math.random() * 0.14, 'bandpass', 2200 + Math.random() * 3800, 2.5)
+  }
+
+  /** A chip of debris skittering on the floor. */
+  tick(): void {
+    const t = this.now
+    this.burst(t, 0.015, 0.05 + Math.random() * 0.06, 'highpass', 3500 + Math.random() * 2500, 1)
+  }
+
   /** Snow knocked about: a soft hush, bigger ones lower and longer. */
   puff(size: number): void {
     const k = Math.max(0, Math.min(1, size))
@@ -360,9 +554,22 @@ export class Sfx {
 
   dispose(): void {
     const ctx = this.ctx
-    if (!ctx)
+    if (!ctx || this.gone)
       return
-    this.out?.gain.setTargetAtTime(0, ctx.currentTime, 0.05)
-    setTimeout(() => void ctx.close(), 400)
+    this.gone = true
+    live.delete(this)
+    changed()
+    const t = ctx.currentTime
+    this.out?.gain.setTargetAtTime(0, t, 0.05)
+    // the music fades out rather than stopping dead
+    const band = this.band!
+    band.gain.cancelScheduledValues(t)
+    band.gain.setValueAtTime(band.gain.value, t)
+    band.gain.linearRampToValueAtTime(0, t + (this.tune
+      ? 1.2
+      : 0.05))
+    setTimeout(() => void ctx.close(), this.tune
+      ? 1300
+      : 400)
   }
 }

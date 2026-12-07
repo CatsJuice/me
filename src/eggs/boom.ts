@@ -7,6 +7,7 @@ import Matter from 'matter-js'
 import { fireballs, LIFE } from './fireball'
 import { sprites } from './fx'
 import { drawMissile, LENGTH, missileSprite } from './missile'
+import { Sfx } from './sfx'
 
 const { Bodies, Body, Composite, Constraint, Engine, Events, Query, Sleeping, Vector } = Matter
 
@@ -130,6 +131,7 @@ const boom: Egg = {
     let look: Sprites = sprites(stage.dark)
     const missileImg = missileSprite(fx.dpr)
     stage.theme(dark => look = sprites(dark))
+    const sfx = new Sfx()
 
     const engine = Engine.create({
       gravity: { x: 0, y: TUNE.gravity, scale: 0.001 },
@@ -207,6 +209,15 @@ const boom: Egg = {
     const dusted = new WeakMap<MBody, number>()
     let time = 0
     let owed = 0
+    /** When the last knock and the last tick of debris sounded, so a pile settling isn't a drum roll. */
+    let lastKnock = -1
+    let lastTick = -1
+    function knock(power: number): void {
+      if (time - lastKnock < 0.035)
+        return
+      lastKnock = time
+      sfx.thud(power)
+    }
 
     function add(p: Omit<Puff, 'age' | 'rot' | 'spin' | 'img'> & Partial<Puff>): void {
       if (puffs.length >= TUNE.maxPuffs)
@@ -221,6 +232,7 @@ const boom: Egg = {
     }
 
     function launch(to: Point): void {
+      sfx.incoming(TUNE.flight)
       missiles.push({
         from: { x: to.x + (Math.random() - 0.5) * W * 0.5, y: -LENGTH },
         to,
@@ -231,6 +243,7 @@ const boom: Egg = {
     function explode(at: Point): void {
       flashes.push({ ...at, age: 0 })
       rings.push({ ...at, age: 0 })
+      sfx.explode()
       stage.shake(TUNE.shake)
       burnMark(scorch.ctx, at, stage.dark)
 
@@ -410,6 +423,13 @@ const boom: Egg = {
     // Pieces landing hard throw up dust where they hit the floor.
     Events.on(engine, 'collisionStart', (e: IEventCollision<typeof engine>) => {
       for (const pair of e.pairs) {
+        // cards knocking into each other
+        if (bodies.has(pair.bodyA) && bodies.has(pair.bodyB)) {
+          const v = Math.hypot(pair.bodyA.velocity.x - pair.bodyB.velocity.x, pair.bodyA.velocity.y - pair.bodyB.velocity.y)
+          if (v > 6)
+            knock(Math.min(0.6, v / 40))
+          continue
+        }
         const other = pair.bodyA === floor
           ? pair.bodyB
           : pair.bodyB === floor
@@ -418,6 +438,7 @@ const boom: Egg = {
         if (!other || !bodies.has(other) || other.speed < 7 || time - (dusted.get(other) ?? -9) < 0.4)
           continue
         dusted.set(other, time)
+        knock(Math.min(1, other.speed / 22))
         const x = pair.collision.supports[0]?.x ?? other.position.x
         for (let i = 0; i < 3 + Math.min(5, other.speed / 4); i++) {
           const side = Math.random() < 0.5
@@ -442,7 +463,7 @@ const boom: Egg = {
     // Grabbing: a spring from the pointer to the point held on the piece.
     let held: { body: MBody, pull: MConstraint, id: number } | null = null
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('#egg')))
+      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('#egg, #sound')))
         return
       const point = { x: e.clientX, y: e.clientY }
       const hit = Query.point([
@@ -574,6 +595,9 @@ const boom: Egg = {
         }
       }
       prune(columns, c => c.until < time)
+      // Fire crackles while anything's burning.
+      if (Math.random() < dt * (columns.length * 10 + burning.size * 5))
+        sfx.crackle()
       for (const [body, until] of burning) {
         if (until < time) {
           burning.delete(body)
@@ -650,6 +674,10 @@ const boom: Egg = {
           ? b.size * 0.4
           : 1
         if (b.y > H - r && b.vy > 0) {
+          if (b.kind === 'chip' && b.vy > 260 && time - lastTick > 0.03 && Math.random() < 0.5) {
+            lastTick = time
+            sfx.tick()
+          }
           b.y = H - r
           b.vy *= b.kind === 'spark'
             ? -0.35
@@ -803,6 +831,7 @@ const boom: Egg = {
       for (const piece of charred.keys())
         stage.style(piece.el, { transition: 'filter 0.9s ease', filter: 'none' })
       Events.off(engine, 'collisionStart')
+      sfx.dispose()
       Engine.clear(engine)
     }
   },

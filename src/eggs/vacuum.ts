@@ -171,7 +171,7 @@ const vacuum: Egg = {
 
     // No cursor: the vacuum is the cursor. (The egg button keeps a normal one, to get out.)
     const css = document.createElement('style')
-    css.textContent = `html.egg-vacuum, html.egg-vacuum * { cursor: none !important; } html.egg-vacuum #egg { cursor: pointer !important; }`
+    css.textContent = `html.egg-vacuum, html.egg-vacuum * { cursor: none !important; } html.egg-vacuum #egg, html.egg-vacuum #sound { cursor: pointer !important; }`
     document.head.append(css)
     root.classList.add('egg-vacuum')
 
@@ -312,7 +312,7 @@ const vacuum: Egg = {
     let pressAt = -1
     let wasOn = false
     let time = 0
-    const isEgg = (e: Event): boolean => e.target instanceof Element && !!e.target.closest('#egg')
+    const isEgg = (e: Event): boolean => e.target instanceof Element && !!e.target.closest('#egg, #sound')
     stage.on(window, 'pointermove', (e) => {
       mx = e.clientX
       my = e.clientY
