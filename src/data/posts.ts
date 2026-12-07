@@ -26,6 +26,13 @@ export interface Post {
 /** Newest first. */
 export const posts: Post[] = [
   {
+    id: '2129990222368960575',
+    text: '来晚了，昨日是大雪，app 还没上架，新功能已经安排上了，打开下雪开关，写字就会积雪',
+    date: '2026-12-08',
+    width: 2160,
+    height: 2880,
+  },
+  {
     id: '2129436316027031696',
     text: '沉浸式赛博洗车，建议 GTA 6 学一下\n#threejs',
     date: '2026-12-06',
