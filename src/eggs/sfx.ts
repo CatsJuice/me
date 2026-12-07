@@ -1,12 +1,14 @@
 /**
- * Arcade sounds, synthesised on the spot with Web Audio (no files to fetch): a coin, motors, the
- * claw's clack, boxes knocking about, and a jingle for a prize. Start it from a user gesture.
+ * Sounds for the eggs, synthesised on the spot with Web Audio (no files to fetch): a coin, motors,
+ * the claw's clack, boxes knocking about, a jingle for a prize, and a vacuum cleaner. Start it from
+ * a user gesture.
  */
 export class Sfx {
   private readonly ctx: AudioContext | null
   private readonly out: GainNode | null
   private readonly noise: AudioBuffer | null
   private motor: { osc: OscillatorNode, hum: OscillatorNode, gain: GainNode, filter: BiquadFilterNode, lfo: OscillatorNode } | null = null
+  private vac: { air: GainNode, band: BiquadFilterNode, whine: OscillatorNode, whineGain: GainNode, src: AudioBufferSourceNode } | null = null
   muted = false
 
   constructor() {
@@ -186,6 +188,109 @@ export class Sfx {
     const t = this.now
     this.tone('triangle', 392, t, 0.18, 0.1)
     this.tone('triangle', 311, t + 0.18, 0.35, 0.1, 290)
+  }
+
+  // ———— The vacuum cleaner ————
+
+  /**
+   * The vacuum's motor: rushing air and a turbine whine that spool up when it's `on` and wind down
+   * when it's off. `load` 0–1: something stuck in the nozzle, which labours it (lower, muffled).
+   * Call every frame.
+   */
+  vacuum(on: boolean, load: number): void {
+    const { ctx, out, noise } = this
+    if (!ctx || !out || !noise)
+      return
+    if (!this.vac) {
+      const src = ctx.createBufferSource()
+      src.buffer = noise
+      src.loop = true
+      const high = ctx.createBiquadFilter()
+      high.type = 'highpass'
+      high.frequency.value = 300
+      const band = ctx.createBiquadFilter()
+      band.type = 'bandpass'
+      band.frequency.value = 600
+      band.Q.value = 0.6
+      const air = ctx.createGain()
+      air.gain.value = 0
+      src.connect(high).connect(band).connect(air).connect(out)
+      const whine = ctx.createOscillator()
+      whine.type = 'sawtooth'
+      whine.frequency.value = 80
+      const soft = ctx.createBiquadFilter()
+      soft.type = 'lowpass'
+      soft.frequency.value = 1600
+      const whineGain = ctx.createGain()
+      whineGain.gain.value = 0
+      whine.connect(soft).connect(whineGain).connect(out)
+      src.start()
+      whine.start()
+      this.vac = { air, band, whine, whineGain, src }
+    }
+    const t = this.now
+    const v = this.vac
+    // It takes a moment to spool up, and longer to wind down.
+    const tau = on
+      ? 0.22
+      : 0.45
+    const l = Math.max(0, Math.min(1, load))
+    v.air.gain.setTargetAtTime(on
+      ? 0.2 - l * 0.06
+      : 0, t, tau)
+    v.band.frequency.setTargetAtTime(on
+      ? 2300 - l * 1100
+      : 500, t, tau)
+    v.whine.frequency.setTargetAtTime(on
+      ? 640 - l * 180
+      : 70, t, tau * 1.6)
+    v.whineGain.gain.setTargetAtTime(on
+      ? 0.028
+      : 0, t, tau)
+  }
+
+  /** Its switch. */
+  flick(on: boolean): void {
+    const t = this.now
+    this.burst(t, 0.025, 0.45, 'bandpass', on
+      ? 2600
+      : 1900, 3)
+    this.tone('square', on
+      ? 1400
+      : 1000, t, 0.03, 0.04)
+  }
+
+  /** Something going in: a rushing slurp down in pitch, bigger things lower and longer. */
+  slurp(size: number): void {
+    const { ctx, out, noise } = this
+    if (!ctx || !out || !noise)
+      return
+    const k = Math.max(0, Math.min(1, size))
+    const t = this.now
+    const dur = 0.22 + k * 0.25
+    const src = ctx.createBufferSource()
+    src.buffer = noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.Q.value = 1.4
+    f.frequency.setValueAtTime(3200 - k * 1200, t)
+    f.frequency.exponentialRampToValueAtTime(260, t + dur)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.03)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    src.connect(f).connect(g).connect(out)
+    src.start(t, Math.random() * 0.5)
+    src.stop(t + dur + 0.02)
+    this.tone('sine', 260 - k * 120, t + dur * 0.7, 0.12, 0.22, 70)
+  }
+
+  /** It rattling away up the hose. */
+  rattle(size: number): void {
+    const t = this.now
+    const n = 4 + Math.round(Math.max(0, Math.min(1, size)) * 4)
+    for (let i = 0; i < n; i++)
+      this.burst(t + i * (0.045 + Math.random() * 0.03), 0.014, 0.35 * (1 - i / n), 'bandpass', 1800 + Math.random() * 2200, 4)
   }
 
   dispose(): void {

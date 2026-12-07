@@ -21,6 +21,10 @@ const EGGS: EggEntry[] = [
     id: 'claw',
     load: () => import('./claw'),
   },
+  {
+    id: 'vacuum',
+    load: () => import('./vacuum'),
+  },
 ]
 
 const LAST_KEY = 'egg:last'
