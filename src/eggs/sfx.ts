@@ -543,6 +543,12 @@ export class Sfx {
     this.burst(t, 0.015, 0.05 + Math.random() * 0.06, 'highpass', 3500 + Math.random() * 2500, 1)
   }
 
+  /** One playing card falling onto another in a riffle: a short papery snap. */
+  snap(): void {
+    const t = this.now
+    this.burst(t, 0.014 + Math.random() * 0.01, 0.16 + Math.random() * 0.12, 'bandpass', 2300 + Math.random() * 1600, 1.4)
+  }
+
   /** Snow knocked about: a soft hush, bigger ones lower and longer. */
   puff(size: number): void {
     const k = Math.max(0, Math.min(1, size))

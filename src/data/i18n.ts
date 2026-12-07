@@ -43,6 +43,14 @@ const en = {
   eggHintVacuum: 'Click to switch it on or off, or hold to run it · sweep it over things · Esc puts them back',
   eggHintSnow: 'Sweep the snow off with the cursor · click something to shake it clean · Esc puts it back',
   eggHintCity: 'Click a building to bounce it · move the cursor to look around · Esc puts it back',
+  eggHintMagic: 'A little card show · click for the next flourish · Esc puts them back',
+  magicRiffle: 'The riffle',
+  magicFan: 'The fan',
+  magicSpring: 'The spring',
+  magicWaterfall: 'The waterfall',
+  magicRibbon: 'Ribbon spread, turnover',
+  magicSybil: 'The Sybil cut',
+  magicTornado: 'The tornado',
 }
 
 export type MessageKey = keyof typeof en
@@ -79,5 +87,13 @@ export const messages: Record<Locale, Record<MessageKey, string>> = {
     eggHintVacuum: '点击开关吸尘器，或按住吸、松开停 · 扫过去就吸走 · Esc 复原',
     eggHintSnow: '用鼠标扫掉积雪 · 点一下把雪抖掉 · Esc 复原',
     eggHintCity: '点一栋楼让它弹一下 · 移动鼠标换个角度 · Esc 复原',
+    eggHintMagic: '花式洗牌表演 · 点一下换下一招 · Esc 复原',
+    magicRiffle: '鸽尾洗牌',
+    magicFan: '扇形展牌',
+    magicSpring: '弹牌',
+    magicWaterfall: '瀑布',
+    magicRibbon: '铺牌 · 翻牌浪',
+    magicSybil: '西比尔切牌',
+    magicTornado: '龙卷风',
   },
 }
