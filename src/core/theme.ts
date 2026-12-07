@@ -36,8 +36,7 @@ export function setupTheme(button: HTMLElement | null, onChange: () => void): vo
       ? 'light'
       : 'dark'
     const box = button.getBoundingClientRect()
-    // The new theme spreads out from the button.
-    reveal({ x: box.left + box.width / 2, y: box.top + box.height / 2 }, () => {
+    const apply = (): void => {
       root.classList.remove('light', 'dark')
       root.classList.add(next)
       try {
@@ -46,7 +45,14 @@ export function setupTheme(button: HTMLElement | null, onChange: () => void): vo
       catch {}
       applyThemedSources()
       onChange()
-    })
+    }
+    // While an easter egg is playing, switch at once: the egg redraws itself in the new theme, and
+    // a page-wide transition over its moving canvases would only stutter.
+    if (root.classList.contains('egg-on'))
+      apply()
+    // Otherwise the new theme spreads out from the button.
+    else
+      reveal({ x: box.left + box.width / 2, y: box.top + box.height / 2 }, apply)
   })
   media.dark.addEventListener('change', onChange)
   if (button)

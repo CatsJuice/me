@@ -896,3 +896,66 @@
     grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   }
 }
+
+/* Easter eggs (src/eggs): the page holds still while one plays, and its pieces are for grabbing. */
+#egg {
+  transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+
+  &:hover {
+    transform: rotate(-12deg) scale(1.08);
+  }
+
+  &[aria-pressed='true'] {
+    color: #f59e0b;
+  }
+}
+
+.egg-on {
+  overscroll-behavior: none;
+  touch-action: none;
+
+  .edge-blur {
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+
+  main,
+  .bar {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  main a {
+    cursor: grab;
+  }
+}
+
+.egg-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 80;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #fff;
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: none;
+  translate: -50% 0;
+  animation: egg-hint-in 0.4s 0.6s both cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  &.is-leaving {
+    opacity: 0;
+    translate: -50% 8px;
+    transition: opacity 0.3s ease, translate 0.3s ease;
+  }
+}
+
+@keyframes egg-hint-in {
+  from {
+    opacity: 0;
+    translate: -50% 8px;
+  }
+}

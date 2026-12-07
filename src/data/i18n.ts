@@ -35,6 +35,10 @@ const en = {
   video: 'Video',
   openNewTab: 'Open in a new tab',
   close: 'Close',
+  egg: 'Surprise',
+  eggExit: 'Put everything back',
+  eggHint: 'Drag things around · Esc or the egg puts them back',
+  eggHintBoom: 'Click empty space for another missile · drag things around · Esc puts them back',
 }
 
 export type MessageKey = keyof typeof en
@@ -63,5 +67,9 @@ export const messages: Record<Locale, Record<MessageKey, string>> = {
     video: '视频',
     openNewTab: '在新标签页打开',
     close: '关闭',
+    egg: '惊喜',
+    eggExit: '复原页面',
+    eggHint: '可以拖拽 · 按 Esc 或再点彩蛋复原',
+    eggHintBoom: '点空白处再投一枚 · 可以拖拽 · 按 Esc 或再点彩蛋复原',
   },
 }

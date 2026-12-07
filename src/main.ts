@@ -4,6 +4,7 @@ import { startLoop } from './core/loop'
 import { media } from './core/media'
 import { createScroll } from './core/scroll'
 import { setupTheme } from './core/theme'
+import { setupEggs } from './eggs'
 import { setupFlows } from './flow'
 import { setupIndie } from './indie'
 import { setupPosts } from './posts'
@@ -22,6 +23,7 @@ setupSide()
 const indie = setupIndie()
 const posts = setupPosts({ lenis })
 setupViewer({ lenis })
+setupEggs(document.querySelector('#egg'), { lenis })
 setupLocale(document.querySelector('#locale'))
 setupTheme(document.querySelector('#theme'), () => {
   previews.syncTheme()
