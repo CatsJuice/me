@@ -29,6 +29,9 @@ const TUNE = {
   swallow: [0.5, 0.95] as const,
   /** Past this much of the way in there's no coming back. */
   commit: 0.55,
+  /** The way out: how long the spit takes (deepest in, a bit longer), and when the vacuum drops, s. */
+  spit: [0.42, 0.6] as const,
+  drop: 0.38,
   /** Mesh resolution of a swallowed element. */
   grid: 28,
 }
@@ -45,6 +48,8 @@ interface Gulp {
   span: [number, number]
   swirl: number
   committed: boolean
+  /** On the way out: a beat before it comes out, s. */
+  wait?: number
 }
 
 interface Mote {
@@ -284,6 +289,24 @@ const vacuum: Egg = {
     const { ctx } = stage.layer2d()
     const motes: Mote[] = []
 
+    /** The way out (see {@link leave}). */
+    let leaving: {
+      t: number
+      /** Where the slot was: everything comes back out of there. */
+      mouth: [number, number, number, number]
+      /** The vacuum itself, dropping away. */
+      x: number
+      y: number
+      vy: number
+      angle: number
+      spin: number
+      out: Gulp[]
+      /** Gone without a snapshot: they just reappear. */
+      plain: Piece[]
+      dropped: boolean
+      done: () => void
+    } | null = null
+
     // ———— Controls ————
     let on = false
     let pressAt = -1
@@ -295,7 +318,7 @@ const vacuum: Egg = {
       my = e.clientY
     }, { passive: true })
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0 || isEgg(e))
+      if (e.button !== 0 || isEgg(e) || leaving)
         return
       e.preventDefault()
       mx = e.clientX
@@ -308,7 +331,7 @@ const vacuum: Egg = {
       }
     }, { capture: true, passive: false })
     const release = (e: PointerEvent): void => {
-      if (pressAt < 0)
+      if (pressAt < 0 || leaving)
         return
       const held = time - pressAt > TUNE.hold
       pressAt = -1
@@ -344,17 +367,36 @@ const vacuum: Egg = {
     let lean = TUNE.wand.lean
     let lastX = mx
 
+    function upload(shot: HTMLCanvasElement): WebGLTexture {
+      const tex = gl!.createTexture()!
+      gl!.bindTexture(gl!.TEXTURE_2D, tex)
+      gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, shot)
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR)
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR)
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE)
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE)
+      return tex
+    }
+    /** Nearest and furthest of a box from the slot at (x, y) along (ax, ay). */
+    function spanOf(rect: [number, number, number, number], x: number, y: number, ax: number, ay: number): [number, number] {
+      const [l, t, w, h] = rect
+      const corners = [
+        [l, t],
+        [l + w, t],
+        [l, t + h],
+        [l + w, t + h],
+      ].map(([cx, cy]) => Math.hypot(cx! - x, cy! - y))
+      return [
+        Math.min(slotToBox(x, y, ax, ay, TUNE.head.w / 2, rect), ...corners),
+        Math.max(...corners),
+      ]
+    }
+
     function swallow(p: Piece, shot: HTMLCanvasElement, ax: number, ay: number): void {
       if (!gl)
         return
-      const tex = gl.createTexture()!
-      gl.bindTexture(gl.TEXTURE_2D, tex)
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, shot)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      const tex = upload(shot)
       const w = p.home.w * p.scale
       const h = p.home.h * p.scale
       const rect: [number, number, number, number] = [
@@ -363,12 +405,6 @@ const vacuum: Egg = {
         w,
         h,
       ]
-      const corners = [
-        [rect[0], rect[1]],
-        [rect[0] + w, rect[1]],
-        [rect[0], rect[1] + h],
-        [rect[0] + w, rect[1] + h],
-      ].map(([x, y]) => Math.hypot(x! - hx, y! - hy))
       const size = Math.min(1, Math.sqrt(w * h) / 260)
       const cx = rect[0] + w / 2
       gulps.push({
@@ -377,10 +413,7 @@ const vacuum: Egg = {
         rect,
         p: 0,
         dur: TUNE.swallow[0] + (TUNE.swallow[1] - TUNE.swallow[0]) * size,
-        span: [
-          Math.min(slotToBox(hx, hy, ax, ay, TUNE.head.w / 2, rect), ...corners),
-          Math.max(...corners),
-        ],
+        span: spanOf(rect, hx, hy, ax, ay),
         swirl: (cx < hx
           ? -1
           : 1) * (0.5 + Math.random() * 0.5),
@@ -393,8 +426,93 @@ const vacuum: Egg = {
       sfx.slurp(size)
     }
 
+    /** The meshes of what's going in (or coming out), funnelling into the slot at (x, y) along (ax, ay). */
+    function drawGulps(list: Gulp[], x: number, y: number, ax: number, ay: number): void {
+      if (!gl || !prog || !vao)
+        return
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      if (!list.length)
+        return
+      gl.useProgram(prog)
+      gl.bindVertexArray(vao)
+      gl.uniform2f(u.uView!, W, H)
+      gl.uniform2f(u.uMouth!, x, y)
+      gl.uniform2f(u.uAxis!, ax, ay)
+      gl.uniform1f(u.uHalf!, TUNE.head.w / 2 - 10)
+      gl.uniform1f(u.uTime!, time)
+      gl.uniform1i(u.uTex!, 0)
+      gl.activeTexture(gl.TEXTURE0)
+      for (const g of list) {
+        gl.bindTexture(gl.TEXTURE_2D, g.tex)
+        gl.uniform4f(u.uRect!, ...g.rect)
+        gl.uniform1f(u.uP!, Math.max(0, Math.min(1, g.p)))
+        gl.uniform2f(u.uSpan!, g.span[0], g.span[1])
+        gl.uniform1f(u.uSwirl!, g.swirl)
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0)
+      }
+      gl.bindVertexArray(null)
+    }
+
+    /**
+     * The way out. Everything it took comes back out of the slot at once — the funnel run
+     * backwards, fast at first, settling as each lands in its place — and the vacuum, done, hops
+     * and drops off the bottom of the screen, tumbling.
+     */
+    function leave(dt: number): void {
+      const l = leaving!
+      l.t += dt
+      sfx.vacuum(false, 0)
+      const [mx0, my0, ax0, ay0] = l.mouth
+      for (let i = l.out.length - 1; i >= 0; i--) {
+        const g = l.out[i]!
+        g.wait = (g.wait ?? 0) - dt
+        if (g.wait > 0)
+          continue
+        // Quick while it's deep in, gentle as it comes home.
+        g.p -= dt / g.dur * (0.35 + 1.65 * g.p)
+        if (g.p <= 0.004) {
+          g.piece.opacity = 1
+          gl?.deleteTexture(g.tex)
+          l.out.splice(i, 1)
+        }
+      }
+      if (l.t > 0.3) {
+        for (const p of l.plain)
+          p.opacity = 1
+        l.plain.length = 0
+      }
+      for (const p of pieces) {
+        p.x *= 0.8
+        p.y *= 0.8
+        p.angle *= 0.8
+      }
+      drawGulps(l.out, mx0, my0, ax0, ay0)
+
+      // The vacuum: a little hop, then down it goes, tipping over.
+      if (l.t > TUNE.drop && !l.dropped) {
+        l.dropped = true
+        l.vy = -360
+        sfx.drop()
+      }
+      if (l.dropped) {
+        l.vy += 2600 * dt
+        l.y += l.vy * dt
+        l.angle += l.spin * dt
+      }
+      ctx.clearRect(0, 0, W, H)
+      drawVacuum(ctx, l.x, l.y, l.angle, lean, false, time, stage.dark)
+      if (!l.out.length && l.y > H + 320)
+        l.done()
+    }
+
     stage.frame((dt) => {
       time += dt
+      if (leaving) {
+        leave(dt)
+        return
+      }
       const k = Math.min(1, dt * 18)
       hx += (mx - hx) * k
       hy += (my - hy) * k
@@ -494,31 +612,7 @@ const vacuum: Egg = {
           gulps.splice(i, 1)
         }
       }
-      if (gl && prog && vao) {
-        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
-        gl.clearColor(0, 0, 0, 0)
-        gl.clear(gl.COLOR_BUFFER_BIT)
-        if (gulps.length) {
-          gl.useProgram(prog)
-          gl.bindVertexArray(vao)
-          gl.uniform2f(u.uView!, W, H)
-          gl.uniform2f(u.uMouth!, hx, hy)
-          gl.uniform2f(u.uAxis!, ax, ay)
-          gl.uniform1f(u.uHalf!, half - 10)
-          gl.uniform1f(u.uTime!, time)
-          gl.uniform1i(u.uTex!, 0)
-          gl.activeTexture(gl.TEXTURE0)
-          for (const g of gulps) {
-            gl.bindTexture(gl.TEXTURE_2D, g.tex)
-            gl.uniform4f(u.uRect!, ...g.rect)
-            gl.uniform1f(u.uP!, Math.max(0, Math.min(1, g.p)))
-            gl.uniform2f(u.uSpan!, g.span[0], g.span[1])
-            gl.uniform1f(u.uSwirl!, g.swirl)
-            gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0)
-          }
-          gl.bindVertexArray(null)
-        }
-      }
+      drawGulps(gulps, hx, hy, ax, ay)
 
       // ———— Drawing: dust, then the vacuum ————
       ctx.clearRect(0, 0, W, H)
@@ -555,7 +649,82 @@ const vacuum: Egg = {
       drawVacuum(ctx, hx, hy, angle, lean, on, time, stage.dark)
     })
 
-    return () => {
+    return async (instant) => {
+      if (!instant && !stage.ended) {
+        await new Promise<void>((done) => {
+          const ax = Math.cos(angle)
+          const ay = Math.sin(angle)
+          const out: Gulp[] = []
+          const plain: Piece[] = []
+          // What's on its way in turns round where it is.
+          for (const g of gulps) {
+            g.dur = TUNE.spit[0]
+            g.wait = 0
+            out.push(g)
+          }
+          // What's all the way in comes out to where it lived.
+          for (const p of gone) {
+            if (gulps.some(g => g.piece === p))
+              continue
+            const shot = shots.get(p)
+            if (!gl || !(shot instanceof HTMLCanvasElement)) {
+              plain.push(p)
+              continue
+            }
+            const rect: [number, number, number, number] = [
+              p.home.x - p.home.w / 2,
+              p.home.y - p.home.h / 2,
+              p.home.w,
+              p.home.h,
+            ]
+            const size = Math.min(1, Math.sqrt(p.home.w * p.home.h) / 260)
+            out.push({
+              piece: p,
+              tex: upload(shot),
+              rect,
+              p: 1,
+              dur: TUNE.spit[0] + (TUNE.spit[1] - TUNE.spit[0]) * size,
+              span: spanOf(rect, hx, hy, ax, ay),
+              swirl: (p.home.x < hx
+                ? -1
+                : 1) * (0.5 + Math.random() * 0.5),
+              committed: true,
+              wait: Math.random() * 0.1,
+            })
+          }
+          gulps.length = 0
+          if (on)
+            sfx.flick(false)
+          on = false
+          if (out.length || plain.length)
+            sfx.spit()
+          leaving = {
+            t: 0,
+            mouth: [hx, hy, ax, ay],
+            x: hx,
+            y: hy,
+            vy: 0,
+            angle,
+            spin: (Math.random() < 0.5
+              ? -1
+              : 1) * (2.4 + Math.random() * 1.6),
+            out,
+            plain,
+            dropped: false,
+            done,
+          }
+          // If frames stop (a hidden tab), don't hold the page.
+          setTimeout(done, 4000)
+        })
+      }
+      if (leaving) {
+        for (const p of leaving.plain)
+          p.opacity = 1
+        for (const g of leaving.out) {
+          g.piece.opacity = 1
+          gl?.deleteTexture(g.tex)
+        }
+      }
       sfx.vacuum(false, 0)
       sfx.dispose()
       root.classList.remove('egg-vacuum')

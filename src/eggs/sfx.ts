@@ -285,6 +285,34 @@ export class Sfx {
     this.tone('sine', 260 - k * 120, t + dur * 0.7, 0.12, 0.22, 70)
   }
 
+  /** Everything blown back out at once: a rushing whoosh rising in pitch, and a pop. */
+  spit(): void {
+    const { ctx, out, noise } = this
+    if (!ctx || !out || !noise)
+      return
+    const t = this.now
+    const src = ctx.createBufferSource()
+    src.buffer = noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.Q.value = 1.1
+    f.frequency.setValueAtTime(280, t)
+    f.frequency.exponentialRampToValueAtTime(3400, t + 0.38)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.6, t + 0.05)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5)
+    src.connect(f).connect(g).connect(out)
+    src.start(t, Math.random() * 0.4)
+    src.stop(t + 0.52)
+    this.tone('sine', 90, t, 0.14, 0.3, 320)
+  }
+
+  /** The vacuum dropping away: a falling whistle. */
+  drop(): void {
+    this.tone('sine', 640, this.now, 0.7, 0.06, 120)
+  }
+
   /** It rattling away up the hose. */
   rattle(size: number): void {
     const t = this.now
