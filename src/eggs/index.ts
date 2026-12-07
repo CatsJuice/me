@@ -1,6 +1,6 @@
 import type Lenis from 'lenis'
 import type { MessageKey } from '../data/i18n'
-import type { Egg, EggEntry } from './types'
+import type { Cleanup, Egg, EggEntry } from './types'
 import { setLabel, t } from '../core/i18n'
 import { Stage } from './stage'
 
@@ -16,6 +16,10 @@ const EGGS: EggEntry[] = [
   {
     id: 'surf',
     load: () => import('./surf'),
+  },
+  {
+    id: 'claw',
+    load: () => import('./claw'),
   },
 ]
 
@@ -42,7 +46,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
     return
   const root = document.documentElement
   let stage: Stage | null = null
-  let cleanup: void | (() => void)
+  let cleanup: void | Cleanup
   let busy = false
   let hint: HTMLElement | null = null
 
@@ -94,7 +98,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
       const done = await egg.start(current)
       // Put back already (Esc while it was starting): its cleanup is due now.
       if (current.ended)
-        done?.()
+        void done?.(true)
       else
         cleanup = done
     }
@@ -110,15 +114,15 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
     busy = true
     const ending = stage
     stage = null
+    hideHint()
     try {
       if (typeof cleanup === 'function')
-        cleanup()
+        await cleanup(instant)
     }
     catch (error) {
       console.error('[egg] cleanup', error)
     }
     cleanup = undefined
-    hideHint()
     await ending.dispose(instant)
     root.classList.remove('egg-on')
     delete root.dataset.egg

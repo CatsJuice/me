@@ -13,8 +13,15 @@ export interface Egg {
   id: string
   /** What the hint at the bottom says while it plays; the general one if not given. */
   hint?: MessageKey
-  start: (stage: Stage) => void | (() => void) | Promise<void | (() => void)>
+  start: (stage: Stage) => void | Cleanup | Promise<void | Cleanup>
 }
+
+/**
+ * Undoes what the egg made. It may play a way out first and resolve when that's done: the stage
+ * (frames included) keeps running until then. `instant`: skip any of that, the page is about to
+ * lay itself out again.
+ */
+export type Cleanup = (instant: boolean) => void | Promise<void>
 
 /** A registry entry: the egg's code (and its dependencies) load only when it is picked. */
 export interface EggEntry {

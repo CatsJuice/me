@@ -39,6 +39,7 @@ const en = {
   eggExit: 'Put everything back',
   eggHint: 'Drag things around · Esc or the egg puts them back',
   eggHintBoom: 'Click empty space for another missile · drag things around · Esc puts them back',
+  eggHintClaw: 'Click a box to grab it, or Arrows / WASD + Space · drag to look around · M mutes · Esc puts it back',
 }
 
 export type MessageKey = keyof typeof en
@@ -71,5 +72,6 @@ export const messages: Record<Locale, Record<MessageKey, string>> = {
     eggExit: '复原页面',
     eggHint: '可以拖拽 · 按 Esc 或再点彩蛋复原',
     eggHintBoom: '点空白处再投一枚 · 可以拖拽 · 按 Esc 或再点彩蛋复原',
+    eggHintClaw: '点箱子自动抓，或方向键 / WASD + 空格 · 拖动转视角 · M 静音 · Esc 复原',
   },
 }
