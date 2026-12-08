@@ -59,6 +59,7 @@ export class Sfx {
   private motor: { osc: OscillatorNode, hum: OscillatorNode, gain: GainNode, filter: BiquadFilterNode, lfo: OscillatorNode } | null = null
   private vac: { air: GainNode, band: BiquadFilterNode, whine: OscillatorNode, whineGain: GainNode, src: AudioBufferSourceNode } | null = null
   private gale: { gain: GainNode, filter: BiquadFilterNode } | null = null
+  private rumble: { gain: GainNode } | null = null
   /** Music goes through its own gain, so it can fade in and out slowly while the effects cut. */
   private readonly band: GainNode | null
   private tune: { src: AudioBufferSourceNode, level: number } | null = null
@@ -556,6 +557,92 @@ export class Sfx {
     this.burst(t, 0.1 + k * 0.28, 0.1 + k * 0.3, 'lowpass', 1500 - k * 800, 0.7)
     if (k > 0.4)
       this.tone('sine', 120, t, 0.18, 0.12 * k, 60)
+  }
+
+  /** A cat's meow: a voice that rises and falls through two formants, `pitch` about 1. */
+  meow(pitch = 1, long = 0.5): void {
+    const { ctx, out } = this
+    if (!ctx || !out)
+      return
+    const t = this.now
+    const dur = long + Math.random() * 0.15
+    const f0 = 470 * pitch
+    const osc = ctx.createOscillator()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(f0, t)
+    osc.frequency.linearRampToValueAtTime(f0 * 1.45, t + dur * 0.35)
+    osc.frequency.linearRampToValueAtTime(f0 * 0.95, t + dur)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.11, t + 0.05)
+    g.gain.setValueAtTime(0.11, t + dur * 0.6)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    // "mi-": the mouth opening, then "-ow" closing
+    const a = ctx.createBiquadFilter()
+    a.type = 'bandpass'
+    a.Q.value = 4
+    a.frequency.setValueAtTime(900, t)
+    a.frequency.linearRampToValueAtTime(1500, t + dur * 0.4)
+    a.frequency.linearRampToValueAtTime(800, t + dur)
+    const b = ctx.createBiquadFilter()
+    b.type = 'bandpass'
+    b.Q.value = 6
+    b.frequency.setValueAtTime(2600, t)
+    b.frequency.linearRampToValueAtTime(3100, t + dur * 0.4)
+    b.frequency.linearRampToValueAtTime(2200, t + dur)
+    const bg = ctx.createGain()
+    bg.gain.value = 0.5
+    osc.connect(a).connect(g)
+    osc.connect(b).connect(bg).connect(g)
+    g.connect(out)
+    osc.start(t)
+    osc.stop(t + dur + 0.05)
+  }
+
+  /** A purr, `level` 0–1: call every frame; it fades in and out by itself. */
+  purr(level: number): void {
+    const { ctx, out, noise } = this
+    if (!ctx || !out || !noise)
+      return
+    if (!this.rumble) {
+      if (level <= 0)
+        return
+      // a low rumble of air, pulsing about 25 times a second
+      const src = ctx.createBufferSource()
+      src.buffer = noise
+      src.loop = true
+      const low = ctx.createBiquadFilter()
+      low.type = 'lowpass'
+      low.frequency.value = 380
+      const pulse = ctx.createGain()
+      pulse.gain.value = 0.5
+      const lfo = ctx.createOscillator()
+      lfo.type = 'triangle'
+      lfo.frequency.value = 25
+      const depth = ctx.createGain()
+      depth.gain.value = 0.5
+      lfo.connect(depth).connect(pulse.gain)
+      const gain = ctx.createGain()
+      gain.gain.value = 0
+      src.connect(low).connect(pulse).connect(gain).connect(out)
+      src.start()
+      lfo.start()
+      this.rumble = { gain }
+    }
+    const l = Math.max(0, Math.min(1, level))
+    this.rumble.gain.gain.setTargetAtTime(l * 0.5, this.now, 0.25)
+  }
+
+  /** A paw patting something: a soft tap. */
+  pat(): void {
+    const t = this.now
+    this.burst(t, 0.035, 0.35, 'bandpass', 1500 + Math.random() * 500, 1.2)
+  }
+
+  /** A paw swiping through the air. */
+  swish(): void {
+    const t = this.now
+    this.burst(t, 0.09, 0.12, 'bandpass', 2600 + Math.random() * 800, 0.8)
   }
 
   dispose(): void {

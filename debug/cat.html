@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cat poses · debug</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f4f4f2; --card: #fff; --line: #e4e4e0; --ink: #333; --dim: #888; }
+    :root.dark { --bg: #161618; --card: #1e1e21; --line: #2c2c30; --ink: #ddd; --dim: #888; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--ink); }
+    header { position: sticky; top: 0; z-index: 2; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+    header h1 { font-size: 14px; margin: 0 8px 0 0; }
+    header label { display: flex; gap: 6px; align-items: center; }
+    button { font: inherit; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
+    button.on { background: var(--ink); color: var(--bg); }
+    main { padding: 16px; }
+    h2 { font-size: 13px; margin: 20px 0 10px; color: var(--dim); font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+    .pose { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .pose canvas { display: block; width: 100%; height: 230px; }
+    .pose p { margin: 0; padding: 6px 10px 8px; border-top: 1px solid var(--line); }
+    .pose b { display: block; }
+    .pose span { color: var(--dim); font-size: 12px; }
+    .free { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(280px, 420px); gap: 12px; align-items: start; }
+    .free canvas { width: 100%; height: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; display: block; }
+    .knobs { display: grid; grid-template-columns: 70px 1fr 44px; gap: 4px 8px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    .knobs input { width: 100%; }
+    .knobs output { text-align: right; color: var(--dim); }
+    .knobs .row { display: contents; }
+    .knobs .all { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+    .knobs .all label { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>猫 · 姿势调试</h1>
+    <label>猫 <button data-coat="black" class="on">黑</button><button data-coat="white">白</button></label>
+    <label>背景 <button data-bg="light" class="on">浅</button><button data-bg="dark">深</button></label>
+    <label>速度 <input id="speed" type="range" min="0" max="2" step="0.05" value="1"> <output id="speedOut">1×</output></label>
+    <label><input id="bones" type="checkbox"> 骨架</label>
+  </header>
+  <main>
+    <h2>彩蛋里的动作（循环播放，红点是它盯着的目标）</h2>
+    <div class="grid" id="poses"></div>
+    <h2>自由调参数（拖滑杆，红点可以在画布上点击移动）</h2>
+    <div class="free">
+      <canvas id="free"></canvas>
+      <div class="knobs" id="knobs"></div>
+    </div>
+  </main>
+  <script type="module" src="/src/debug/cat.ts"></script>
+</body>
+</html>
