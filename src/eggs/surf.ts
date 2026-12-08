@@ -8,6 +8,7 @@ import { drawBeach, drawCrab, drawFlames, drawGull, drawUmbrella, duneToe, rando
 import { arrive, drawBall, drawPerson, greet, kick, moveBall, movePeople, personAt, Prints } from './life'
 import { nightfall, nightMask } from './paint'
 import { dress } from './raft'
+import { Sfx } from './sfx'
 
 /** Everything worth tuning, in one place. Distances in CSS px, times in seconds. */
 const TUNE = {
@@ -47,6 +48,9 @@ const TUNE = {
  * guaranteed 224 fragment uniform vectors). Any beyond this are hidden while the egg plays.
  */
 const MAX_BOARDS = 64
+
+/** Seconds before a wave reaches the sand that its sound starts: it swells, then breaks 0.9s out. */
+const WAVE_LEAD = 3.2
 
 function smooth(x: number): number {
   const k = Math.min(1, Math.max(0, x))
@@ -479,6 +483,14 @@ const surf: Egg = {
     }
     const vao = gl.createVertexArray()
     const sea = new Sea(H)
+    // The sound of it: the sea always, each wave breaking, gulls, splashes; crickets at night.
+    const sfx = new Sfx()
+    sfx.seaBed(1)
+    /** -1 (left edge) to 1, for where on screen a sound comes from. */
+    const panAt = (x: number): number => (x / W) * 2 - 1
+    let nextCry = 4 + Math.random() * 6
+    let nextChirp = 1 + Math.random() * 2
+    let lastPlop = -1
 
     // Footprints in the sand; the beach's things, drawn once; then a layer for all that moves.
     // No fade-in: its opacity is how faint the prints are (fainter at night).
@@ -662,6 +674,7 @@ const surf: Egg = {
         const ball = beach.ball
         if (ball && Math.hypot(ball.x - x, ball.y - y) < ball.r * 1.8 + ball.z * 0.1) {
           kick(ball, x, y, 320 + Math.random() * 140, 280 + Math.random() * 140)
+          sfx.bonk(1)
           return
         }
         const person = personAt(people, x, y)
@@ -670,11 +683,16 @@ const surf: Egg = {
           return
         }
         const u = beach.umbrellas.find(u => Math.hypot(u.x - x, u.y - y) < u.r)
-        if (u)
+        if (u) {
           shakeUmbrella(u, 1, Math.atan2(u.y - y, u.x - x))
+          sfx.flap()
+        }
         return
       }
       e.preventDefault()
+      // lifted dripping out of the water
+      if (!board.beached)
+        sfx.splash(0.25)
       board.age = Math.max(board.age, 10)
       held = {
         board,
@@ -716,6 +734,12 @@ const surf: Egg = {
       b.dropped = b.ay < sea.base(b.ax) - 4
       if (!b.dropped)
         b.ay = Math.max(b.ay, seaTop)
+      // thrown back in, or onto the sand
+      const power = Math.min(1, 0.3 + Math.hypot(b.vx, b.vy) / 1600)
+      if (b.dropped)
+        sfx.sand(power)
+      else
+        sfx.splash(power)
       held = null
     }
     stage.on(window, 'pointerup', release)
@@ -735,6 +759,11 @@ const surf: Egg = {
         const p = b.piece
         if (b.delay > 0) {
           b.delay -= step
+          // set down on the water, one after another (not every one of dozens)
+          if (b.delay <= 0 && time - lastPlop > 0.07) {
+            lastPlop = time
+            sfx.plop(Math.min(1, b.hw / 80))
+          }
           continue
         }
         b.age += step
@@ -823,6 +852,10 @@ const surf: Egg = {
 
       separate(boards, held?.board)
 
+      // Each wave heard as it comes: swelling, breaking just before it reaches the sand.
+      for (const _ of sea.arrivals(before + WAVE_LEAD, time + WAVE_LEAD))
+        sfx.wave(WAVE_LEAD - 0.9, 0.7 + Math.random() * 0.3, (Math.random() - 0.5) * 0.8)
+
       // Crabs: washed up by some waves, they scuttle sideways back to the sea.
       for (const _ of sea.arrivals(before, time)) {
         if (Math.random() > TUNE.crabs)
@@ -844,15 +877,44 @@ const surf: Egg = {
             wet: 1,
             wander: Math.random() * 10,
           })
+          sfx.click()
         }
       }
       moveCrabs(crabs, sea, time, step, pointer)
       nextFlyover -= step
       if (nextFlyover < 0) {
         nextFlyover = 8 + Math.random() * 10
-        gulls.push(flyover(W, H, beach.spot))
+        const g = flyover(W, H, beach.spot)
+        gulls.push(g)
+        sfx.gull(2 + Math.floor(Math.random() * 2), panAt(g.x) * 0.8)
       }
+      const was = gulls.map(g => g.state)
       moveGulls(gulls, step, pointer, W, H)
+      // Startled off the sand: wings, and maybe a squawk.
+      const startled = gulls.find((g, i) => was[i] === 'stand' && g.state === 'fly')
+      if (startled) {
+        sfx.flutter()
+        if (Math.random() < 0.6)
+          sfx.gull(1, panAt(startled.x), 1.1)
+      }
+      // And now and then one of them calls anyway.
+      nextCry -= step
+      if (nextCry < 0) {
+        nextCry = 6 + Math.random() * 9
+        const g = gulls[Math.floor(Math.random() * gulls.length)]
+        if (g)
+          sfx.gull(1 + Math.floor(Math.random() * 3), panAt(g.x), 0.9 + Math.random() * 0.2)
+      }
+      // Night: crickets in the dunes, and the fire crackling.
+      if (night) {
+        nextChirp -= step
+        if (nextChirp < 0) {
+          nextChirp = 0.6 + Math.random() * 1.8
+          sfx.chirp((Math.random() - 0.5) * 1.6)
+        }
+        if (beach.fire && Math.random() < step * 6)
+          sfx.crackle()
+      }
       // People come and go; their prints, and the water washing them out.
       nextArrival -= step
       if (nextArrival < 0) {
@@ -862,8 +924,13 @@ const surf: Egg = {
       }
       movePeople(people, step, time, ground, beach, prints, beach.avoid)
       prints.frame(step, ground.edge, ground.shore)
-      if (beach.ball)
+      if (beach.ball) {
+        const fall = beach.ball.vz
         moveBall(beach.ball, step, ground, beach.solids, beach.umbrellas)
+        // a bounce: it was coming down hard and now it's going up
+        if (fall < -90 && beach.ball.vz > 0)
+          sfx.bonk(Math.min(1, -fall / 500) * 0.7)
+      }
 
       // Low to high: crabs, people, the ball, umbrellas over them, gulls on the sand over all; the
       // gulls in the air go over the boards too, on a layer of their own.
@@ -957,6 +1024,7 @@ const surf: Egg = {
     })
 
     return () => {
+      sfx.dispose()
       // Back into cards on the way home.
       for (const b of boards)
         b.dress?.undress()

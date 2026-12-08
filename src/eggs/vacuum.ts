@@ -1,7 +1,7 @@
 import type { Piece } from './stage'
 import type { Egg } from './types'
-import { toCanvas } from 'html-to-image'
 import { Sfx } from './sfx'
+import { snapshot } from './snapshot'
 
 /**
  * A vacuum cleaner. The cursor becomes a stick vacuum's T-shaped floor head; a click switches it
@@ -176,35 +176,13 @@ const vacuum: Egg = {
     root.classList.add('egg-vacuum')
 
     // ———— Snapshots ————
-    const pr = Math.min(2, devicePixelRatio || 1)
     const shots = new Map<Piece, HTMLCanvasElement | null | 'pending'>()
     async function shoot(p: Piece): Promise<void> {
       if (shots.has(p) || stage.ended)
         return
       shots.set(p, 'pending')
-      try {
-        const el = p.el
-        const canvas = await toCanvas(el, {
-          pixelRatio: pr,
-          skipFonts: true,
-          cacheBust: false,
-          width: el.offsetWidth,
-          height: el.offsetHeight,
-          // Videos are drawn as their posters (a cross-origin frame would taint the canvas).
-          filter: n => !(n instanceof HTMLVideoElement),
-          style: {
-            transform: 'none',
-            opacity: '1',
-            margin: '0',
-          },
-        })
-        shots.set(p, canvas.width && canvas.height
-          ? canvas
-          : null)
-      }
-      catch {
-        shots.set(p, null)
-      }
+      // (kept from the last egg that took it, when the card still looks the same)
+      shots.set(p, await snapshot(p.el))
     }
     // Take them all in the background, nearest the cursor first, one at a time.
     let mx = W / 2

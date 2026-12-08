@@ -1,6 +1,5 @@
 import type { Piece } from './stage'
 import type { Egg } from './types'
-import { toCanvas } from 'html-to-image'
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
@@ -10,6 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { HorizontalTiltShiftShader } from 'three/examples/jsm/shaders/HorizontalTiltShiftShader.js'
 import { VerticalTiltShiftShader } from 'three/examples/jsm/shaders/VerticalTiltShiftShader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { snapshot } from './snapshot'
 
 /**
  * A card city. The page is a town plan seen from straight above: each card is a plot, lying on it.
@@ -427,31 +427,8 @@ const city: Egg = {
 
     // ———— Snapshots: the roofs and the painted signs ————
     const pr = Math.min(2, devicePixelRatio || 1)
-    async function shoot(p: Piece): Promise<HTMLCanvasElement | null> {
-      try {
-        const el = p.el
-        const c = await toCanvas(el, {
-          pixelRatio: pr,
-          skipFonts: true,
-          cacheBust: false,
-          width: el.offsetWidth,
-          height: el.offsetHeight,
-          // videos are drawn as their posters (a cross-origin frame would taint the canvas)
-          filter: n => !(n instanceof HTMLVideoElement),
-          style: {
-            transform: 'none',
-            opacity: '1',
-            margin: '0',
-          },
-        })
-        return c.width && c.height
-          ? c
-          : null
-      }
-      catch {
-        return null
-      }
-    }
+    // (kept from the last egg that took them, when the card still looks the same)
+    const shoot = (p: Piece): Promise<HTMLCanvasElement | null> => snapshot(p.el)
     const shots = await Promise.all(pieces.map(shoot))
     if (stage.ended)
       return

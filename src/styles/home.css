@@ -908,6 +908,80 @@
   &[aria-pressed='true'] {
     color: #f59e0b;
   }
+
+  /* Loading (an egg's code, or the egg getting ready): it rocks about to hatch, and a ring runs
+     round it. Both only after a moment, so a quick load doesn't flicker. */
+  &.is-loading {
+    position: relative;
+    color: #f59e0b;
+    transform: none;
+    cursor: progress;
+
+    .icon {
+      transform-origin: 50% 85%;
+      animation: egg-rock 1s 0.12s ease-in-out infinite;
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 9px;
+      border: 1.5px solid transparent;
+      border-top-color: currentColor;
+      border-right-color: currentColor;
+      border-radius: 50%;
+      animation:
+        egg-ring-in 0.3s 0.25s both ease-out,
+        egg-ring 0.8s 0.25s linear infinite;
+    }
+  }
+}
+
+@keyframes egg-rock {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0);
+  }
+
+  10% {
+    transform: rotate(-14deg);
+  }
+
+  22% {
+    transform: rotate(11deg);
+  }
+
+  34% {
+    transform: rotate(-7deg);
+  }
+
+  45% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes egg-ring-in {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+}
+
+@keyframes egg-ring {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #egg.is-loading .icon {
+    animation: none;
+  }
+
+  #egg.is-loading::after {
+    animation: egg-ring-in 0.3s 0.25s both ease-out;
+  }
 }
 
 /* The eggs' sound switch: only there while one is making sound. Pressed is muted. */

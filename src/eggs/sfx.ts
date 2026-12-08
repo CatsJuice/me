@@ -60,6 +60,7 @@ export class Sfx {
   private vac: { air: GainNode, band: BiquadFilterNode, whine: OscillatorNode, whineGain: GainNode, src: AudioBufferSourceNode } | null = null
   private gale: { gain: GainNode, filter: BiquadFilterNode } | null = null
   private rumble: { gain: GainNode } | null = null
+  private sea: { gain: GainNode, filter: BiquadFilterNode } | null = null
   /** Music goes through its own gain, so it can fade in and out slowly while the effects cut. */
   private readonly band: GainNode | null
   private tune: { src: AudioBufferSourceNode, level: number } | null = null
@@ -643,6 +644,273 @@ export class Sfx {
   swish(): void {
     const t = this.now
     this.burst(t, 0.09, 0.12, 'bandpass', 2600 + Math.random() * 800, 0.8)
+  }
+
+  /** A noise source from `at`, looped, through a fresh filter; the caller shapes the gain. */
+  private hiss(at: number, dur: number, type: BiquadFilterType, freq: number, q: number, pan = 0, buffer = this.noise): { f: BiquadFilterNode, g: GainNode } | null {
+    const { ctx, out } = this
+    if (!ctx || !out || !buffer)
+      return null
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    src.loop = true
+    const f = ctx.createBiquadFilter()
+    f.type = type
+    f.frequency.value = freq
+    f.Q.value = q
+    const g = ctx.createGain()
+    g.gain.value = 0
+    const p = ctx.createStereoPanner()
+    p.pan.value = Math.max(-1, Math.min(1, pan))
+    src.connect(f).connect(g).connect(p).connect(out)
+    src.start(at, Math.random() * (buffer.duration - 0.5))
+    src.stop(at + dur + 0.05)
+    return { f, g }
+  }
+
+  private pink: AudioBuffer | null = null
+  /**
+   * Soft noise for water, made once: pink (gentler than white, which sounds like a radio between
+   * stations), a few seconds of it and different in each ear, so it sounds wide and doesn't loop.
+   */
+  private get water(): AudioBuffer | null {
+    const { ctx } = this
+    if (!ctx)
+      return null
+    if (!this.pink) {
+      const len = ctx.sampleRate * 6
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate)
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch)
+        let b0 = 0
+        let b1 = 0
+        let b2 = 0
+        let b3 = 0
+        let b4 = 0
+        let b5 = 0
+        let b6 = 0
+        for (let i = 0; i < len; i++) {
+          // Paul Kellet's pink filter
+          const w = Math.random() * 2 - 1
+          b0 = 0.99886 * b0 + w * 0.0555179
+          b1 = 0.99332 * b1 + w * 0.0750759
+          b2 = 0.969 * b2 + w * 0.153852
+          b3 = 0.8665 * b3 + w * 0.3104856
+          b4 = 0.55 * b4 + w * 0.5329522
+          b5 = -0.7616 * b5 - w * 0.016898
+          d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11
+          b6 = w * 0.115926
+        }
+      }
+      this.pink = buf
+    }
+    return this.pink
+  }
+
+  /** The sea, always there under the waves: a low, slowly breathing wash; `level` 0–1. */
+  seaBed(level: number): void {
+    const { ctx, out } = this
+    const water = this.water
+    if (!ctx || !out || !water)
+      return
+    if (!this.sea) {
+      if (level <= 0)
+        return
+      const src = ctx.createBufferSource()
+      src.buffer = water
+      src.loop = true
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = 520
+      filter.Q.value = 0.3
+      const gain = ctx.createGain()
+      gain.gain.value = 0
+      // it breathes, slowly
+      const lfo = ctx.createOscillator()
+      lfo.frequency.value = 0.09
+      const depth = ctx.createGain()
+      depth.gain.value = 160
+      lfo.connect(depth).connect(filter.frequency)
+      src.connect(filter).connect(gain).connect(out)
+      src.start()
+      lfo.start()
+      this.sea = { gain, filter }
+    }
+    const l = Math.max(0, Math.min(1, level))
+    this.sea.gain.gain.setTargetAtTime(l * 0.22, this.now, 1.5)
+  }
+
+  /**
+   * A wave: it gathers for `lead` s, spills over into a soft roar at its height, and runs out in a
+   * long, darkening wash. Only filtered pink noise and slow curves: no thump, no hiss on top.
+   * `power` 0–1, `pan` -1 (left) to 1.
+   */
+  wave(lead: number, power = 1, pan = 0): void {
+    const water = this.water
+    const t = this.now
+    const k = Math.max(0.2, Math.min(1, power))
+    const top = t + lead
+    const end = top + 6
+    const body = this.hiss(t, end - t, 'lowpass', 380, 0.4, pan * 0.5, water)
+    if (body) {
+      const g = body.g.gain
+      g.setValueAtTime(0, t)
+      g.linearRampToValueAtTime(0.1 * k, top - 0.5)
+      g.linearRampToValueAtTime(0.38 * k, top + 0.25)
+      g.setTargetAtTime(0, top + 0.35, 1.3)
+      const f = body.f.frequency
+      f.setValueAtTime(380, t)
+      f.linearRampToValueAtTime(800, top - 0.5)
+      f.linearRampToValueAtTime(1700, top + 0.2)
+      f.setTargetAtTime(330, top + 0.4, 1.4)
+    }
+    // the foam running up the sand: a gentle, airy wash, never brighter than the wave
+    const foam = this.hiss(top, end - top, 'bandpass', 1500, 0.35, pan * 0.7, water)
+    if (foam) {
+      const g = foam.g.gain
+      g.setValueAtTime(0, top)
+      g.linearRampToValueAtTime(0.12 * k, top + 0.7)
+      g.setTargetAtTime(0, top + 0.9, 1.1)
+      foam.f.frequency.setValueAtTime(1700, top)
+      foam.f.frequency.setTargetAtTime(1000, top + 0.8, 1.5)
+    }
+  }
+
+  /** A gull's cry: `n` raucous "kyow"s, each a little lower; `pan` -1 to 1, `pitch` about 1. */
+  gull(n = 2, pan = 0, pitch = 1): void {
+    const { ctx, out } = this
+    if (!ctx || !out)
+      return
+    const p = ctx.createStereoPanner()
+    p.pan.value = Math.max(-1, Math.min(1, pan))
+    p.connect(out)
+    let t = this.now + 0.02
+    for (let i = 0; i < n; i++) {
+      const dur = (i === 0
+        ? 0.32
+        : 0.2) + Math.random() * 0.06
+      const f0 = (1250 - i * 60) * pitch * (0.95 + Math.random() * 0.1)
+      const osc = ctx.createOscillator()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(f0, t)
+      osc.frequency.linearRampToValueAtTime(f0 * 1.3, t + dur * 0.25)
+      osc.frequency.exponentialRampToValueAtTime(f0 * 0.62, t + dur)
+      // a rasp: the voice fluttering fast
+      const rasp = ctx.createOscillator()
+      rasp.frequency.value = 55 + Math.random() * 20
+      const raspDepth = ctx.createGain()
+      raspDepth.gain.value = 0.35
+      const voice = ctx.createGain()
+      voice.gain.value = 0.65
+      rasp.connect(raspDepth).connect(voice.gain)
+      const formant = ctx.createBiquadFilter()
+      formant.type = 'bandpass'
+      formant.Q.value = 2.2
+      formant.frequency.setValueAtTime(2300, t)
+      formant.frequency.linearRampToValueAtTime(1500, t + dur)
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(0.13, t + 0.03)
+      g.gain.setValueAtTime(0.13, t + dur * 0.5)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+      osc.connect(voice).connect(formant).connect(g).connect(p)
+      osc.start(t)
+      rasp.start(t)
+      osc.stop(t + dur + 0.02)
+      rasp.stop(t + dur + 0.02)
+      t += dur + 0.06 + Math.random() * 0.05
+    }
+  }
+
+  /** Wings beating as a bird takes off: a few quick soft whumps. */
+  flutter(): void {
+    let t = this.now
+    for (let i = 0; i < 4; i++) {
+      this.burst(t, 0.07, 0.16 - i * 0.025, 'bandpass', 700 + Math.random() * 300, 0.9)
+      t += 0.075 + Math.random() * 0.02
+    }
+  }
+
+  /** Something set down on the water: a little plop, `size` 0–1. */
+  plop(size = 0.5): void {
+    const k = Math.max(0, Math.min(1, size))
+    const t = this.now
+    this.tone('sine', 520 - k * 220, t, 0.09 + k * 0.05, 0.08 + k * 0.06, 1100 - k * 400)
+    this.burst(t + 0.01, 0.12 + k * 0.1, 0.05 + k * 0.06, 'bandpass', 1800, 1)
+  }
+
+  /** Thrown into the water, or lifted out of it: a splash and its drips, `power` 0–1. */
+  splash(power = 0.5): void {
+    const k = Math.max(0.1, Math.min(1, power))
+    const t = this.now
+    const body = this.hiss(t, 0.5 + k * 0.4, 'bandpass', 1400, 0.7)
+    if (body) {
+      body.g.gain.setValueAtTime(0.0001, t)
+      body.g.gain.exponentialRampToValueAtTime(0.3 * k, t + 0.02)
+      body.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4 + k * 0.4)
+      body.f.frequency.setValueAtTime(900, t)
+      body.f.frequency.exponentialRampToValueAtTime(3000, t + 0.4)
+    }
+    for (let i = 0, n = 2 + Math.round(k * 4); i < n; i++) {
+      const at = t + 0.12 + Math.random() * (0.3 + k * 0.4)
+      const f = 900 + Math.random() * 900
+      this.tone('sine', f, at, 0.05, 0.03 + Math.random() * 0.03, f * 1.8)
+    }
+  }
+
+  /** Something landing on dry sand: a soft, dull thump, `power` 0–1. */
+  sand(power = 0.5): void {
+    const k = Math.max(0.1, Math.min(1, power))
+    const t = this.now
+    this.burst(t, 0.12 + k * 0.1, 0.2 * k + 0.05, 'lowpass', 600, 0.7)
+    this.tone('sine', 110, t, 0.12, 0.12 * k, 60)
+  }
+
+  /** A beach ball: a hollow, rubbery bonk, `power` 0–1. */
+  bonk(power = 1): void {
+    const k = Math.max(0.1, Math.min(1, power))
+    const t = this.now
+    this.tone('sine', 240 + Math.random() * 30, t, 0.16, 0.22 * k, 150)
+    this.tone('triangle', 520, t, 0.05, 0.05 * k, 300)
+    this.burst(t, 0.03, 0.12 * k, 'bandpass', 900, 1.5)
+  }
+
+  /** A beach umbrella's canvas snapping in the wind. */
+  flap(): void {
+    const t = this.now
+    this.burst(t, 0.06, 0.16, 'bandpass', 1100 + Math.random() * 400, 1)
+    this.burst(t + 0.09, 0.08, 0.1, 'bandpass', 900 + Math.random() * 300, 1)
+  }
+
+  /** A crab's legs on wet sand: a couple of tiny clicks. */
+  click(): void {
+    const t = this.now
+    for (let i = 0; i < 3; i++)
+      this.burst(t + i * 0.045 + Math.random() * 0.02, 0.01, 0.04 + Math.random() * 0.03, 'highpass', 4500 + Math.random() * 2000, 1)
+  }
+
+  /** A cricket at night: one trill of three quick chirps, `pan` -1 to 1. */
+  chirp(pan = 0): void {
+    const { ctx, out } = this
+    if (!ctx || !out)
+      return
+    const p = ctx.createStereoPanner()
+    p.pan.value = Math.max(-1, Math.min(1, pan))
+    p.connect(out)
+    const f = 4300 + Math.random() * 500
+    for (let i = 0; i < 3; i++) {
+      const at = this.now + i * 0.06
+      const osc = ctx.createOscillator()
+      osc.type = 'sine'
+      osc.frequency.value = f
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0.0001, at)
+      g.gain.exponentialRampToValueAtTime(0.025, at + 0.008)
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.04)
+      osc.connect(g).connect(p)
+      osc.start(at)
+      osc.stop(at + 0.05)
+    }
   }
 
   dispose(): void {

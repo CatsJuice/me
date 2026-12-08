@@ -553,18 +553,22 @@ const snow: Egg = {
       return
     }
     // A tram stop in a little town at the foot of the left column, under the snow layer so the
-    // flakes fall in front. It's a 3D scene (three.js and a model), so it loads on its own after
-    // the snow has started, and fades in when it's ready.
+    // flakes fall in front. It's a 3D scene (three.js and a model): only once the snow is falling
+    // does it start to load, so the snow never waits on it, and it fades in when it's ready.
     let town: Town | null = null
     let townGone = false
     stage.signal.addEventListener('abort', () => {
       townGone = true
       town?.leave(true)
     }, { once: true })
-    void import('./snow-town').then(({ makeTown }) => {
-      if (!townGone && !stage.ended)
-        town = makeTown(stage, layer.canvas)
-    }).catch(() => {})
+    function loadTown(): void {
+      if (townGone || stage.ended)
+        return
+      void import('./snow-town').then(({ makeTown }) => {
+        if (!townGone && !stage.ended)
+          town = makeTown(stage, layer!.canvas)
+      }).catch(() => {})
+    }
     const { gl, dpr } = layer
     const pieces = stage.pieces()
 
@@ -827,6 +831,8 @@ const snow: Egg = {
 
     // ———— Frame ————
 
+    // The snow's first frames, then the town (the snow fades in over 0.4s).
+    requestAnimationFrame(() => setTimeout(loadTown, 400))
     stage.frame((dt) => {
       const step = Math.min(dt, 0.05)
       time += step

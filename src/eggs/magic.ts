@@ -1,10 +1,10 @@
 import type { MessageKey } from '../data/i18n'
 import type { Piece } from './stage'
 import type { Egg } from './types'
-import { toCanvas } from 'html-to-image'
 import * as THREE from 'three'
 import { t } from '../core/i18n'
 import { Sfx } from './sfx'
+import { snapshot } from './snapshot'
 
 /**
  * A card show. The page's cards fly together into a deck of playing cards (each keeps its own
@@ -282,31 +282,8 @@ const magic: Egg = {
     const sfx = new Sfx()
 
     // ———— Snapshots ————
-    const pr = Math.min(2, devicePixelRatio || 1)
-    async function shoot(p: Piece): Promise<HTMLCanvasElement | null> {
-      try {
-        const el = p.el
-        const c = await toCanvas(el, {
-          pixelRatio: pr,
-          skipFonts: true,
-          cacheBust: false,
-          width: el.offsetWidth,
-          height: el.offsetHeight,
-          filter: n => !(n instanceof HTMLVideoElement),
-          style: {
-            transform: 'none',
-            opacity: '1',
-            margin: '0',
-          },
-        })
-        return c.width && c.height
-          ? c
-          : null
-      }
-      catch {
-        return null
-      }
-    }
+    // (kept from the last egg that took them, when the card still looks the same)
+    const shoot = (p: Piece): Promise<HTMLCanvasElement | null> => snapshot(p.el)
     const [shots, avatar] = await Promise.all([
       Promise.all(lent.map(shoot)),
       loadAvatar(),
