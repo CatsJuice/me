@@ -786,6 +786,56 @@ export class Sfx {
     return this.pink
   }
 
+  /** A sonar pulse, two distant echoes, and a rising chord on contact. */
+  divePing(hit: boolean): void {
+    const t = this.now
+    for (let i = 0; i < 3; i++)
+      this.tone('sine', 880 - i * 3, t + i * 0.29, 1.2, 0.064 * 0.35 ** i, 866)
+    if (hit) {
+      for (const [i, hz] of [587, 740, 880, 1175].entries())
+        this.tone('sine', hz, t + 0.12 + i * 0.085, 1.15, 0.046, hz * 1.005)
+    }
+  }
+
+  /** A bending whale song. In the trench a lower, slower voice answers. */
+  diveCall(giant: boolean): void {
+    const { ctx, out } = this
+    if (!ctx || !out || muted)
+      return
+    const t = this.now
+    const dur = giant ? 4.8 : 3.2
+    const pitch = giant ? 66 : 172
+    // Slightly stretched harmonics carry the low call on small speakers.
+    for (const [i, ratio] of [1, 2.013, 3.024].entries()) {
+      const voice = ctx.createOscillator()
+      const g = ctx.createGain()
+      const at = t + i * 0.06
+      const f = pitch * ratio
+      voice.frequency.setValueAtTime(f, at)
+      voice.frequency.exponentialRampToValueAtTime(f * (giant ? 0.86 : 1.62), at + dur * 0.27)
+      voice.frequency.exponentialRampToValueAtTime(f * (giant ? 0.71 : 1.55), at + dur * 0.44)
+      voice.frequency.exponentialRampToValueAtTime(f * (giant ? 0.52 : 0.76), at + dur)
+      g.gain.setValueAtTime(0, at)
+      g.gain.linearRampToValueAtTime((giant ? 0.105 : 0.065) * 0.43 ** i, at + dur * 0.22)
+      g.gain.setTargetAtTime(0, at + dur * 0.38, dur * 0.105)
+      voice.connect(g).connect(out)
+      voice.start(at)
+      voice.stop(at + dur)
+    }
+  }
+
+  /** Short, irregular strings of bubbles slipping through the screw. */
+  bubbles(speed: number): void {
+    const k = Math.max(0, Math.min(1, speed))
+    let t = this.now
+    const base = 260 + Math.random() * 190
+    for (let i = 0; i < 2 + Math.round(k * 2); i++) {
+      const f = base + i * (70 + Math.random() * 95)
+      this.tone('sine', f, t, 0.095, 0.022 + 0.022 * k, f * 2.2)
+      t += 0.035 + Math.random() * 0.055
+    }
+  }
+
   /** The sea, always there under the waves: a low, slowly breathing wash; `level` 0–1. */
   seaBed(level: number): void {
     this.seaLevel = level
