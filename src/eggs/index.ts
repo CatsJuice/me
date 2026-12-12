@@ -42,6 +42,10 @@ const EGGS: EggEntry[] = [
     id: 'cat',
     load: () => import('./cat'),
   },
+  {
+    id: 'shadow',
+    load: () => import('./shadow'),
+  },
 ]
 
 const LAST_KEY = 'egg:last'
@@ -181,7 +185,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focu
     }, cover)
     lockScroll(current)
     try {
-      if (egg.id === 'claw' || egg.id === 'city' || egg.id === 'magic') {
+      if (egg.id === 'claw' || egg.id === 'city' || egg.id === 'magic' || egg.id === 'shadow') {
         const main = document.querySelector('main')
         if (main)
           current.disable(main)
