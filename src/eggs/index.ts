@@ -19,6 +19,10 @@ const EGGS: EggEntry[] = [
     load: () => import('./surf'),
   },
   {
+    id: 'dive',
+    load: () => import('./dive'),
+  },
+  {
     id: 'claw',
     load: () => import('./claw'),
   },
@@ -189,7 +193,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focu
     }, cover)
     lockScroll(current)
     try {
-      if (egg.id === 'claw' || egg.id === 'city' || egg.id === 'magic' || egg.id === 'shadow' || egg.id === 'back') {
+      if (egg.id === 'dive' || egg.id === 'claw' || egg.id === 'city' || egg.id === 'magic' || egg.id === 'shadow' || egg.id === 'back') {
         const main = document.querySelector('main')
         if (main)
           current.disable(main)
@@ -208,6 +212,11 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focu
       }
       cleanup = done
       setLoading(false)
+      if (egg.hintDelay && !current.reduced) {
+        await current.wait(egg.hintDelay)
+        if (current !== stage)
+          return
+      }
       const touch = media.coarsePointer.matches ? egg.touchHint : undefined
       const still = current.reduced ? egg.stillHint : undefined
       showHint(still ?? touch ?? egg.hint ?? 'eggHint')
