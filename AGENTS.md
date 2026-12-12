@@ -15,6 +15,7 @@ Projects live in [`src/data/projects.ts`](src/data/projects.ts) and render at bu
 - Name, URL, and the model that wrote it (`claude` / `gpt` / `gemini`, see `models`). **Ask for the model if not given** — don't infer it from commit trailers.
 - GitHub repo: add `github` only if the repo exists and is public (`gh repo view CatsJuice/<repo>`).
 - Screen recording, usually `~/Movies/ScreenCam/oooo.so/<name>.mp4`.
+- **Ask the user whether the new project should get a custom sticker** for the Sticker Forge egg (`?egg=stickers`). If yes, design it in [`src/eggs/stickers/art/`](src/eggs/stickers/art/), register it by project ID in [`stock.ts`](src/eggs/stickers/stock.ts), and show the user a preview in the book. Get their explicit approval of the design before shipping it. If they decline a custom design, verify the automatic cover-and-name sticker.
 
 ### 2. Encode the recording
 
@@ -53,15 +54,15 @@ Media is cached as immutable (R2 headers and `public/sw.js`, cache-first for `/m
 ### 4. Add the entry
 
 ```ts
-{
-  id: <max + 1>,
+const example: Project = {
+  id: maxId + 1,
   name: 'Car Wash',
   kind: 'web', // 'npm' | 'web' | 'pen' | 'app'
   url: 'https://car-wash.oooo.so',
   video: 'car-wash',
   model: 'claude',
   github: 'https://github.com/CatsJuice/car-wash', // only if public
-},
+}
 ```
 
 ## Checklist
@@ -69,6 +70,7 @@ Media is cached as immutable (R2 headers and `public/sw.js`, cache-first for `/m
 Before committing:
 
 - [ ] Entry is at the requested position; `id` is unique; `model` is the one the user named.
+- [ ] The user chose whether to have a custom sticker. They approved the custom design, or the automatic sticker was checked in the book.
 - [ ] `url` is the current address (prefer the `*.oooo.so` domain when one exists); `github` exists and is public.
 - [ ] `media/<video>.mp4`, `media/<video>.av1.mp4`, `media/<video>.avif` exist at 480×360, no audio.
 - [ ] `public/media/<video>.avif` exists and is staged (`git status`).

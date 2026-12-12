@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="326" height="240" viewBox="0 0 326 240">
+  <defs>
+    <g id="clip">
+      <circle cy="51" r="13" fill="#192344"/>
+      <rect x="-10" y="6" width="20" height="52" rx="10" fill="#63eacc" stroke-width="6"/>
+      <path d="M-3 16V34" stroke="#ddfff1" stroke-width="4"/>
+    </g>
+    <path id="two" d="M0 21C2 -8 55 -8 56 17C58 35 40 42 25 54L56 53V70H1V56C10 43 39 30 37 21Q29 9 17 28Z"/>
+  </defs>
+  <g stroke="#192344" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
+    <path fill="#18a792" d="M60 40H235L264 223H68Z"/>
+    <path fill="#aef1d9" d="M63 32H243L235 209Q234 232 215 232H16Z"/>
+    <path fill="#ffe5a2" d="M46 73H249Q247 207 221 221H28Z"/>
+    <path fill="#fff9e3" d="M46 39H248Q246 172 209 211H7Q47 178 46 39Z"/>
+    <path fill="#ff5746" d="M42 89L46 39Q46 27 58 27H237Q250 27 249 42L246 89Z"/>
+    <path fill="#fffbe0" stroke="none" fill-rule="evenodd" d="M103 77V44H128V52H112V57H125V65H112V77ZM135 77V44H159V52H144V57H157V64H144V69H159V77ZM166 77V44H181C191 44 195 53 189 60C198 66 193 77 183 77ZM175 51V57H180Q188 54 180 51ZM175 64V70H181Q190 67 181 64Z"/>
+    <use xlink:href="#clip" x="72"/>
+    <use xlink:href="#clip" x="220"/>
+    <g stroke="none" fill="#192344" transform="translate(79 114) skewX(-9)">
+      <use xlink:href="#two"/>
+      <use xlink:href="#two" x="63"/>
+    </g>
+    <path fill="none" stroke="#ff5746" d="M152 107C-4 95 21 228 162 191C260 165 197 88 105 101M161 193L202 184"/>
+    <!-- The pencil is still ticking off the day. -->
+    <g transform="translate(195 180) rotate(39)">
+      <path fill="#ffdb98" d="M-22 -49H22L0 0Z"/>
+      <path fill="#192344" d="M-8 -16H8L0 0Z" stroke-width="3"/>
+      <path fill="#ff9cb2" d="M-22 -140V-161Q-22 -173 -10 -173H10Q22 -173 22 -161V-140Z"/>
+      <path fill="#ffca3e" d="M-22 -137H22V-46L12 -51L0 -44L-12 -51L-22 -46Z"/>
+      <path fill="#63eacc" d="M-23 -147H23V-127H-23Z"/>
+      <path d="M-10 -117V-64" stroke="#fff89a" stroke-width="7"/>
+      <path d="M11 -120V-57" stroke="#f2922a" stroke-width="8"/>
+    </g>
+    <path fill="#ffd743" stroke-width="6" d="M246 169Q248 192 271 195Q248 199 246 222Q243 199 221 195Q243 192 246 169Z"/>
+  </g>
+</svg>

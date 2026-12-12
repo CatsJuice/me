@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="382" viewBox="0 0 400 382">
+  <defs>
+    <g id="tree" stroke-width="5">
+      <path d="M-6 1v-32H6V1q-5 5-12 0Z" fill="#ffa553"/>
+      <path d="M1-14c-16 0-25-8-21-26s12-33 20-33 17 17 21 33-7 26-20 26Z" fill="#32ca83"/>
+      <path d="M0-17q21-1 19-18-14 11-29-1Z" fill="#199574" stroke="none"/>
+      <path d="M-10-39q1-10 7-18" fill="none" stroke="#d7ff68" stroke-width="6"/>
+      <path d="M0-9v-30m0 13 7-7" fill="none" stroke-width="4"/>
+    </g>
+    <g id="windows" stroke="none" fill="#263061">
+      <rect width="11" height="15" rx="3"/>
+      <rect x="19" width="11" height="15" rx="3"/>
+      <rect x="38" width="11" height="15" rx="3"/>
+    </g>
+    <g id="cloud" stroke-width="6">
+      <path fill="white" d="M0 0c-25-3-21-36 3-35 4-27 45-28 49 3 25-3 26 30 9 32Z"/>
+      <path d="M-1-10h42" stroke="#adeef7" stroke-width="7"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Sunset between two towers -->
+    <circle cx="257" cy="145" r="86" fill="#ff8c50"/>
+    <path d="M201 104a70 70 0 0 1 115 0m-115 11h115m-125 16h137m-136 16h138" fill="#ffdb4e" stroke="#ffdb4e"/>
+    <use href="#cloud" x="54" y="135"/>
+    <use href="#cloud" x="301" y="178"/>
+    <path d="M255 62V42m43 30 11-19m20 47 19-13" stroke-width="7"/>
+
+    <!-- The square tile and its canal -->
+    <path d="M7 249 193 153 393 245v25L204 375 7 274Z" fill="#ff9a48"/>
+    <path d="M204 350v25l189-105v-25Z" fill="#eb6647"/>
+    <path d="M7 249 193 153 393 245 204 350Z" fill="#b1e95e"/>
+    <path d="m84 289 193-101 60 28-197 101v25l-56-29z" fill="#25c9e6" stroke-width="5"/>
+    <path d="m88 294 48 25v17l-48-25z" fill="#1685d2" stroke="none"/>
+    <path d="m111 293 9-5m11 13 28-14m62-32 40-21m-27 30 13-7m-71-20 31-16m-17 24 14-7" stroke="#d1ffff" stroke-width="6"/>
+    <path d="m52 226 186 93 125-67" fill="none" stroke-width="42"/>
+    <path d="m52 226 186 93 125-67" fill="none" stroke-width="31" stroke="#657097"/>
+    <path d="m52 226 186 93 125-67" fill="none" stroke-width="5" stroke="#fff9d7" stroke-dasharray="15 15"/>
+
+    <!-- Golden stepped office block -->
+    <path d="M164 54V10" stroke-width="9"/>
+    <circle cx="164" cy="15" r="10" stroke-width="5" fill="#ff544e"/>
+    <path fill="#ffad35" d="M129 58 164 41 202 58v34l27 12v92l-51 28-73-36V91l24-12Z"/>
+    <path fill="#fff3a5" stroke-width="5" d="M129 58 164 41 202 58 167 76Z"/>
+    <path fill="#ee6941" stroke-width="5" d="M167 76 202 58v34l-35 17Z"/>
+    <path fill="#ffdb53" stroke-width="5" d="M105 91 178 127v97l-73-36Z"/>
+    <path fill="#fff1a0" stroke-width="5" d="m105 91 24-12v9l38 19 35-16 27 13-51 23Z"/>
+    <path d="m138 76 20 10m18 3 17-9" stroke-width="8"/>
+    <g transform="matrix(1 .49 0 1 117 110)">
+      <use href="#windows"/>
+      <use href="#windows" y="23"/>
+      <use href="#windows" y="46"/>
+    </g>
+    <g transform="matrix(.63 -.3 0 1 189 132)">
+      <use href="#windows"/>
+      <use href="#windows" y="23"/>
+      <use href="#windows" y="46"/>
+    </g>
+    <use href="#tree" x="234" y="210"/>
+    <use href="#tree" transform="translate(198 228) scale(.71)"/>
+
+    <!-- Neighbourhood corner shop -->
+    <path fill="#fff5c6" d="M45 166 93 143 160 174v49l-43 24-72-35Z"/>
+    <path fill="#ed9b5a" d="m117 197 43-23v49l-43 24Z" stroke-width="5"/>
+    <path fill="#60e3db" d="M45 166 93 143 160 174 117 197Z"/>
+    <path fill="#69d4ff" stroke-width="5" d="m61 191 40 19v21l-40-20Z"/>
+    <path fill="#273160" d="m129 231 0-23 15-8v23Z" stroke-width="5"/>
+    <path d="M44 165 117 197 106 216 29 182Z" fill="#ff4e48" stroke-width="5"/>
+    <path d="m55 174-8 11m28-2-8 11m29-2-7 11" stroke="#fff8e3" stroke-width="10" stroke-linecap="butt"/>
+    <use href="#tree" transform="translate(35 249) scale(1.1)"/>
+
+    <!-- A little brick house and garden across the water -->
+    <path fill="#fff3c2" d="m254 219 30-49 62 19v61l-48 26-44-20Z"/>
+    <path fill="#f9a955" d="m298 223 48-26v53l-48 26Z" stroke-width="5"/>
+    <path fill="#ff5342" d="m246 218 31-55 54-24 33 54-55 29-32-48-22 48Z"/>
+    <path d="m282 167 46-22 27 45-44 23Z" fill="#ff8153" stroke="none"/>
+    <path d="m298 166 22-11m-9 21 17-9" stroke="#ffdc80" stroke-width="5"/>
+    <path d="m272 261v-32l14 6v34z" fill="#ef6243" stroke-width="5"/>
+    <circle cx="278" cy="210" r="8" fill="#76e1ff" stroke-width="5"/>
+    <path d="m312 234 20-10v15l-20 10Z" fill="#85e6ed" stroke-width="5"/>
+    <use href="#tree" transform="translate(365 248) scale(.98)"/>
+    <use href="#tree" transform="translate(254 282) scale(.68)"/>
+
+    <!-- Painted rails and a tiny cab -->
+    <path d="m133 234 80 40v8l-80-40Z" fill="#ff704b" stroke-width="5"/>
+    <g transform="translate(2 -5)">
+      <path d="m112 236 22-11 18 9 12 15 18 10v16l-21 11-54-27v-13Z" fill="#ff563e" stroke-width="5"/>
+      <path d="m134 229 16 8 8 10-16 8-18-9Z" fill="#9ef9ff" stroke-width="4"/>
+      <path d="m142 255 21-7 16 10-18 9Z" fill="#ff9a60" stroke-width="4"/>
+      <ellipse cx="118" cy="262" rx="7" ry="9" fill="#fff7cf" stroke-width="5"/>
+      <ellipse cx="152" cy="279" rx="7" ry="9" fill="#fff7cf" stroke-width="5"/>
+      <path d="m166 272 9-5" stroke="#fff3c2" stroke-width="4"/>
+    </g>
+    <path d="m96 258 86 43v12l-86-43Z" fill="#ff704b" stroke-width="5"/>
+    <path d="m104 268 64 32" stroke="#ffc163" stroke-width="4"/>
+  </g>
+</svg>

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="342" viewBox="8 -10 390 342">
+  <defs>
+    <g id="tile" stroke-width="4.5">
+      <path d="M0 0L25 -12L50 0V12L25 25L0 12Z" fill="#308966"/>
+      <path d="M0 0L25 -12L50 0L25 13Z"/>
+      <path d="M25 13V25"/>
+    </g>
+    <g id="row">
+      <use href="#tile" fill="#76f277"/>
+      <use href="#tile" x="25" y="13" fill="#49ce82"/>
+      <use href="#tile" x="50" y="26" fill="#bbfaae"/>
+      <use href="#tile" x="75" y="39" fill="#78f7a2"/>
+      <use href="#tile" x="100" y="52" fill="#00c881"/>
+      <use href="#tile" x="125" y="65" fill="#bbfaae"/>
+      <use href="#tile" x="150" y="78" fill="#28d978"/>
+      <use href="#tile" x="175" y="91" fill="#59ed95"/>
+      <use href="#tile" x="200" y="104" fill="#a7fbad"/>
+      <use href="#tile" x="225" y="117" fill="#7afa81"/>
+    </g>
+    <g id="bar" stroke-width="5">
+      <path d="M0 0V-64L25 -76L50 -64V0L25 13Z" fill="#16ab79"/>
+      <path d="M0 0V-64L25 -51V13Z" fill="#20ec75"/>
+      <path d="M0 -64L25 -76L50 -64L25 -51Z" fill="#b7ff68"/>
+      <path d="M7 -51V-15" stroke="#94fc84" stroke-width="4"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-linejoin="round" stroke-linecap="round">
+    <!-- A very active week. The mascot watches over a row of green commits. -->
+    <g transform="translate(194 101) rotate(-6)" stroke-width="8">
+      <path d="M-92 -19L-92 -96L-41 -67Q0 -79 42 -67L94 -93L91 -16C122 96 -116 97 -92 -19Z" fill="#313766"/>
+      <path d="M-79 -75L-54 -60L-79 -47ZM80 -72L55 -60L80 -44Z" stroke="none" fill="#ff96ae"/>
+      <path d="M-89 -40L-87 -82M-72 -77L-44 -61Q-19 -71 11 -67" fill="none" stroke="#6773ae" stroke-width="6"/>
+      <path d="M-105 -10L-74 -4M-109 14L-74 8M104 -9L74 -4M106 14L74 8" stroke-width="6"/>
+      <g fill="#fff2b6" stroke-width="6">
+        <ellipse cx="-40" cy="-14" rx="24" ry="30"/>
+        <ellipse cx="37" cy="-14" rx="24" ry="30"/>
+      </g>
+      <g fill="#192344" stroke="none">
+        <ellipse cx="-34" cy="-9" rx="12" ry="19"/>
+        <ellipse cx="43" cy="-9" rx="12" ry="19"/>
+      </g>
+      <path d="M-7 3H7L0 10Z" fill="#ff7285" stroke-width="4"/>
+      <path d="M-16 14Q-11 25 0 14Q12 24 17 14" stroke-width="5" fill="none"/>
+    </g>
+    <g transform="translate(115 132)">
+      <path d="M44 18L172 26L213 100L84 76Z" fill="#192344"/>
+      <use href="#row"/>
+      <use href="#row" x="-25" y="13"/>
+      <use href="#row" x="-50" y="26"/>
+      <use href="#row" x="-75" y="39"/>
+      <use href="#row" x="-100" y="52"/>
+      <use href="#bar" x="-75" y="39"/>
+      <use href="#bar" transform="translate(-50 52) scale(1 .65)"/>
+      <use href="#bar" transform="translate(76 90) scale(1 .72)"/>
+      <use href="#bar" transform="translate(152 104) scale(1 1.57)"/>
+      <use href="#bar" x="127" y="118"/>
+      <use href="#bar" transform="translate(151 131) scale(1 .54)"/>
+      <use href="#bar" transform="translate(224 118) scale(.98 .65)"/>
+    </g>
+    <path d="M133 158Q125 127 151 128Q180 125 176 157Q171 173 158 167Q137 172 133 158Z" fill="#464c80" stroke-width="7"/>
+    <path d="M147 165V154M161 165V155" stroke-width="5"/>
+    <path fill="#ffeb66" stroke-width="6" d="M61 41Q67 74 94 78Q66 82 61 115Q54 82 30 78Q54 74 61 41ZM319 77Q321 103 348 109Q320 113 319 140Q312 113 292 109Q313 104 319 77Z"/>
+  </g>
+</svg>

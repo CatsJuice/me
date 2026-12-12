@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="312" viewBox="0 0 400 312">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#253269"/>
+      <stop offset=".6" stop-color="#7353cc"/>
+      <stop offset="1" stop-color="#35296e"/>
+    </linearGradient>
+    <linearGradient id="beam" x2=".11" y2=".87">
+      <stop stop-color="#fffab7"/>
+      <stop offset=".4" stop-color="#fcc2fe" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#a0dcfd" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#fffbb1"/>
+      <stop offset=".5" stop-color="#ffda39"/>
+      <stop offset="1" stop-color="#ff8446"/>
+    </linearGradient>
+    <path id="star" d="M-8-49q7-18 16 0L20-22l28 3q21 3 4 17L29 18l6 27q4 20-14 9L0 41l-24 13q-16 8-11-10l6-27-23-20q-15-14 3-16l29-3Z"/>
+    <path id="spark" d="M0-18Q1-1 14 0 2 2 0 18-2 2-14 0-2-2 0-18Z"/>
+    <g id="lamp">
+      <path d="M-100 16 0 28 73 1" stroke-width="13" fill="none"/>
+      <path d="M0 28v197" stroke-width="15"/>
+      <path d="M2 30v191M1 26l-86-10" stroke="#769cee" stroke-width="4" fill="none"/>
+      <path d="M-15 238l4-27h23l5 27Z" fill="#6484dd"/>
+      <path d="m-73 18-46-6q-17 4-10 18l49 10q20-2 7-22ZM46 9l44-7q9 1 8 16L50 33q-12-5-4-24Z" fill="#7c7dd0"/>
+      <path d="m-122 25 40 8m133-8 39-12" stroke="#ffffc1" stroke-width="8"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Pool of light in an empty parking lot -->
+    <path d="M25 179c-16-21 1-56 25-58 1-46 36-62 69-55 20-46 66-64 119-33 42-23 106-9 106 43 34 3 61 49 33 89 28 32 8 74-14 80l-66 31-175 14-94-43Z" fill="url(#sky)"/>
+    <path d="M26 204q52-38 123-4t141-8q53-24 84 0" stroke="#4f43a9" fill="none"/>
+    <path d="M41 233q163-18 335-8l18 29-90 39-88-10-110 22-81-55Z" fill="#413681"/>
+    <path d="m54 239 267-7 62 17M248 234l65 51m-193-13 150-11" fill="none" stroke="#a697fb" stroke-width="5"/>
+    <use href="#lamp" transform="translate(94 131) scale(.38)"/>
+    <use href="#lamp" transform="translate(275 9)"/>
+    <path d="M154 38 48 220l196-7-50-168Zm174-2-48 184 108-10-43-133-5-44Z" fill="url(#beam)" stroke="none"/>
+    <!-- Stars spill out of the streetlight -->
+    <g stroke="none">
+      <use href="#spark" transform="translate(176 64) scale(.9)" fill="white"/>
+      <use href="#spark" x="218" y="138" fill="#ffea60"/>
+      <use href="#spark" x="85" y="100" fill="#fff9bd"/>
+      <use href="#spark" x="332" y="168" fill="#a5fffe"/>
+      <use href="#spark" x="128" y="69" fill="#ffbada"/>
+      <use href="#star" transform="translate(339 81) rotate(15) scale(.29)" fill="#fff1bb"/>
+      <use href="#star" transform="translate(223 87) rotate(25) scale(.38)" fill="#ff93c5"/>
+      <use href="#star" transform="translate(232 198) rotate(-14) scale(.25)" fill="#7bffff"/>
+      <use href="#star" transform="translate(302 126) rotate(-16) scale(.17)" fill="#ffc0e7"/>
+      <circle cx="253" cy="135" r="4" fill="#bffffa"/>
+      <circle cx="308" cy="58" r="5" fill="white"/>
+      <circle cx="140" cy="96" r="4" fill="white"/>
+    </g>
+    <!-- The last shopping cart, waiting for its lucky star -->
+    <g transform="rotate(-8 115 220)">
+      <path d="M18 149h32l25 104h121" fill="none" stroke-width="17"/>
+      <path d="M18 149h32l25 104h121" fill="none" stroke="#b1fcff" stroke-width="5"/>
+      <path d="M17 149h17" stroke="#ff5881" stroke-width="10"/>
+      <path d="m55 170 165 6-26 58-126-1Z" fill="#59d9f8"/>
+      <use href="#star" transform="translate(147 143) rotate(15)" fill="url(#light)"/>
+      <path d="M133 137v7m23-3-1 7m-20 9q5 8 13 3" fill="none" stroke-width="6"/>
+      <path d="m120 145 4 1m39 7 5 2" stroke="#ff765a" stroke-width="7"/>
+      <path d="M62 187h149l-18 48-125-2Z" fill="#53c8e7" stroke-width="6"/>
+      <path d="m75 196 4 27m19-25 4 27m20-28v28m22-28v29m23-28-5 27m29-28-8 29m-115-16 131 2" stroke-width="5"/>
+      <path d="M74 191h118" stroke="#ddfdff" stroke-width="4"/>
+      <g fill="#ff90b7">
+        <circle cx="90" cy="276" r="16"/>
+        <circle cx="179" cy="276" r="16"/>
+      </g>
+    </g>
+    <use href="#star" transform="translate(337 250) rotate(-20) scale(.56)" fill="#ff92d1" stroke-width="11"/>
+    <use href="#spark" x="267" y="265" fill="#fff792" stroke-width="4"/>
+  </g>
+</svg>

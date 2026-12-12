@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="296" viewBox="0 0 400 296">
+  <defs>
+    <linearGradient id="glass" x2=".3" y2="1">
+      <stop stop-color="#42b4ed"/>
+      <stop offset="1" stop-color="#a4faff"/>
+    </linearGradient>
+    <linearGradient id="foam" x2=".16" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".5" stop-color="#eeffff"/>
+      <stop offset="1" stop-color="#92eaff"/>
+    </linearGradient>
+    <g id="wheel" stroke-width="6">
+      <path fill="#303868" d="M0-38q6-3 20-4c42 1 43 71 3 76L0 38z"/>
+      <ellipse rx="31" ry="38" fill="#394578"/>
+      <path d="M-28-12Q-17-45 10-32" fill="none" stroke="#576395" stroke-width="5"/>
+      <ellipse rx="19" ry="25" fill="#ffdea1"/>
+      <ellipse cy="2" rx="11" ry="16" fill="#ee846d" stroke-width="4"/>
+      <ellipse cx="-3" cy="-2" rx="5" ry="8" fill="#fff5cf" stroke="none"/>
+    </g>
+    <g id="bubble">
+      <circle r="21" fill="#87eaff" stroke-width="5"/>
+      <path d="M-8 13Q7 20 14 5" fill="none" stroke="#adadff" stroke-width="6"/>
+      <path d="M-12 0Q-10-10-1-12" fill="none" stroke="#fff" stroke-width="6"/>
+      <circle cx="9" cy="-9" r="3" fill="white" stroke="none"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Splash behind the wheels -->
+    <path fill="#56bfe9" d="M54 155Q-4 135 19 168l23 22C-2 188 1 217 40 221Q7 230 47 241l208 48q42 6 38-9c41 3 59-9 37-20 33 1 62-16 35-23 38-25 36-49-5-34q42-42 4-43l-70 14Z"/>
+    <path d="m97 221 130 25q32 9 56-3l62-19-6 24-80 22-125-25z" fill="#192344"/>
+    <ellipse cx="329" cy="212" rx="28" ry="39" fill="#343c60"/>
+    <use href="#wheel" transform="translate(83 214) rotate(-8) scale(.92 1)"/>
+    <use href="#wheel" transform="translate(219 237) rotate(-8)"/>
+
+    <!-- Enamel body, door, glass and chrome trim -->
+    <path fill="#ff454d" d="M35 190Q26 160 44 129l19-13Q65 74 91 61q70-24 150-17 29 4 64 77c36 5 61 31 59 62l-3 29q-36 18-110 30c2-69-71-85-69-8l-70-17c-3-67-59-72-63-16l-13-3z"/>
+    <path fill="#ff8270" stroke="none" d="M195 150q40-18 104-25c22 3 45 14 52 32-13-6-28-2-47 4q-54 13-82 4Z"/>
+    <path fill="#ba335c" stroke="none" d="M114 195l69 14-5 21-62-16zm141 21q57 4 105-20l-1 18-105 23Z"/>
+    <path fill="url(#glass)" d="M66 125Q76 84 92 79l39-4q12-2 15 11l18 57z"/>
+    <path fill="#fff" opacity=".76" stroke="none" d="m107 81-24 43 15 3 26-47zm23-1-28 48 6 1 26-49z"/>
+    <path fill="none" d="m102 80-3 48m10 7 14 62q1 6 9 8l39 9q8 2 8-7l-4-52" stroke-width="4"/>
+    <path d="m120 151 13 3" stroke-width="6"/>
+    <path fill="#fff5d8" stroke-width="5" d="m110 202 72 16-1 17-69-16zm138 25q71-5 111-24 16-6 12 14c-2 8-104 36-121 27z"/>
+    <path fill="url(#glass)" d="M161 81q-3-11 7-12l72-8q10-1 20 15l32 49-104 20z"/>
+    <path fill="#fff" opacity=".6" stroke="none" d="m196 71-18 42 7 15 26-58zm24-4-30 69 8-1 30-68z"/>
+    <path fill="#ffec9b" d="M177 150q-25-3-22-20 1-12 17-10 20 3 5 30Z" stroke-width="5"/>
+    <path d="m218 162 30 4m16-2 33-6M46 171l3-11" stroke="#ffd4af" stroke-width="6"/>
+    <path d="m257 145 40-8" stroke="#fff4da" stroke-width="5"/>
+    <path d="m192 153 22 15" fill="none" stroke-width="4"/>
+
+    <!-- Eyes, headlights and smiling grille -->
+    <g fill="#192344" stroke="none" transform="rotate(-10 229 107)">
+      <ellipse cx="212" cy="110" rx="10" ry="18"/>
+      <ellipse cx="258" cy="109" rx="10" ry="18"/>
+      <g fill="#fff">
+        <circle cx="215" cy="103" r="4"/>
+        <circle cx="261" cy="102" r="4"/>
+      </g>
+    </g>
+    <g fill="#ffcf40" stroke-width="6">
+      <ellipse cx="268" cy="191" rx="19" ry="21"/>
+      <ellipse cx="348" cy="174" rx="14" ry="19"/>
+    </g>
+    <path d="M260 194q-1-12 10-13m73-5q-1-10 6-11" fill="none" stroke="#fff" stroke-width="7"/>
+    <path d="M294 189q19 0 35-8c-1 33-23 44-35 8z" fill="#192344" stroke-width="5"/>
+    <path d="M305 202q5-8 16-6c-1 8-11 14-16 6z" fill="#ff8194" stroke="none"/>
+
+    <!-- Lather follows the windscreen and slips down the door -->
+    <path fill="url(#foam)" d="M43 136q-35-7-23-32 5-10 17-10c-8-14 1-34 19-35 1-23 20-36 45-29 6-25 45-26 55-7 18-13 40-5 44 9 17-14 40-4 43 12 37-6 50 33 21 37q-10 0-16-9c-10 18-31 15-40 2-16 12-39 7-43-5q-15 6-17 18c-2 17-22 18-24 3-1-8-9-11-17-8-6 12-21 13-28 8q-19 12-10 32c8 18 25 15 22 30-2 13-20 10-25-7-3-10-11-7-15 2-5 12-18 3-8-11Z"/>
+    <path d="M48 105q-8-24 15-33m14-10q2-17 24-13 16 4 23-7 11 22 38 10m22 3q13 12 33 3" stroke="#acdcff" stroke-width="8" fill="none"/>
+    <path fill="url(#foam)" stroke-width="5" d="M109 185c-12-18 2-29 17-21 13-12 35-4 34 9 24 5 23 31 3 29-14-2-8-11-18-11-7 3 4 27-12 27-12-1-6-20-14-22-12-1-21-3-10-11Z"/>
+    <use href="#bubble" transform="translate(53 51) scale(.85)"/>
+    <use href="#bubble" transform="translate(205 28)"/>
+    <use href="#bubble" transform="translate(322 119) scale(.65)"/>
+    <use href="#bubble" transform="translate(352 98) scale(1.08)"/>
+    <path fill="#ffe54b" d="M298 39q2 27 22 29-18 3-23 31-8-26-24-26 20-10 25-34Z" stroke-width="5"/>
+    <use href="#bubble" transform="translate(31 228) scale(.79)"/>
+    <path d="M119 247l28 6m10 3 5 1m131 11 20-5m34-19 19-8" stroke="#e8ffff" stroke-width="5" fill="none"/>
+  </g>
+</svg>

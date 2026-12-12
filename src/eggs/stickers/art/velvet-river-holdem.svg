@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="410" height="300" viewBox="0 0 410 300">
+  <defs>
+    <linearGradient id="felt" x2="0" y2="1">
+      <stop stop-color="#005754"/>
+      <stop offset="1" stop-color="#139c66"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#ff9b43"/>
+      <stop offset=".35" stop-color="#ffe58f"/>
+      <stop offset="1" stop-color="#ea8237"/>
+    </linearGradient>
+    <path id="spade" d="M0-53C-7-32-51-15-51 12-51 39-20 43-6 24q2 16-15 27h42Q4 40 6 24c14 19 45 15 45-12C51-15 7-32 0-53Z"/>
+    <path id="heart" d="M0 49C-12 31-51 9-51-18-51-50-15-57 0-31c15-26 51-19 51 13C51 9 12 31 0 49Z"/>
+    <path id="ace" d="M0 35 11 0l11 35m-17-9h13" fill="none" stroke-width="7"/>
+    <g id="card">
+      <rect x="-73" y="-101" width="146" height="202" rx="17" fill="#ffeabc"/>
+      <rect x="-73" y="-107" width="146" height="202" rx="17" fill="#fff8e0" stroke-width="5"/>
+    </g>
+    <g id="chip">
+      <path d="M-49-8v10c0 24 98 24 98 0V-8Z" fill="#ff4c5d" stroke-width="5"/>
+      <path d="M-36-5v16m28-13v17M26 1v11" stroke="#fff1c7" stroke-width="10" stroke-linecap="butt"/>
+      <ellipse cy="-8" rx="49" ry="17" fill="#fe5264" stroke-width="5"/>
+      <ellipse cy="-8" rx="31" ry="9" fill="#bf204c" stroke-width="4"/>
+    </g>
+    <path id="spark" d="M0-24Q3-3 20 0 3 3 0 24-3 4-20 0-3-4 0-24Z" fill="#fff06e" stroke-width="5"/>
+  </defs>
+  <g stroke="#192344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Gilded rail around the green baize -->
+    <rect x="7" y="88" width="396" height="181" rx="90" fill="#a44839"/>
+    <rect x="7" y="76" width="396" height="181" rx="90" fill="url(#gold)"/>
+    <rect x="25" y="94" width="360" height="145" rx="72" fill="url(#felt)" stroke-width="5"/>
+    <rect x="38" y="107" width="334" height="119" rx="59" stroke="#e2e485" stroke-width="3" stroke-dasharray="7 8" fill="none"/>
+    <!-- Pocket aces -->
+    <g transform="translate(149 130) rotate(-20)">
+      <use href="#card"/>
+      <g fill="#ef324f" stroke="#ef324f">
+        <use href="#ace" x="-57" y="-90"/>
+        <use href="#heart" transform="translate(-50 -36) scale(.2)" stroke="none"/>
+        <use href="#heart" transform="translate(-6 6) scale(.84)" stroke="none"/>
+      </g>
+      <path d="M-38-6q3-15 14-16" fill="none" stroke="#ffb58e"/>
+    </g>
+    <g transform="translate(247 132) rotate(16)">
+      <use href="#card"/>
+      <use href="#ace" x="-57" y="-90"/>
+      <use href="#ace" transform="translate(57 78) rotate(180)"/>
+      <use href="#spade" transform="translate(-46 -35) scale(.24)" fill="#192344" stroke="none"/>
+      <use href="#spade" transform="translate(51 26) scale(-.2)" fill="#192344" stroke="none"/>
+      <use href="#spade" transform="translate(0 -5) scale(.82)" fill="#192344" stroke="none"/>
+      <path d="M-29 6q-1-11 17-25" stroke="#616294" stroke-width="7" fill="none"/>
+    </g>
+    <!-- High-denomination chips -->
+    <use href="#chip" x="79" y="259"/>
+    <use href="#chip" x="79" y="241"/>
+    <use href="#chip" x="79" y="223"/>
+    <use href="#chip" x="79" y="205"/>
+    <g transform="translate(156 238) rotate(-22)">
+      <circle cy="6" r="49" fill="#23459b"/>
+      <circle r="49" fill="#2595ec" stroke-width="5"/>
+      <circle r="40" stroke="#fffed9" stroke-width="15" stroke-linecap="butt" stroke-dasharray="15.706 15.71" fill="none"/>
+      <circle r="31" fill="#344589" stroke-width="5"/>
+      <path d="M-13 15q26 9 26-4 0-9-13-12-12-4-12-10 0-11 24-5M0-23v46" stroke="#ffde5b" stroke-width="7" fill="none"/>
+    </g>
+    <use href="#spark" x="344" y="78"/>
+    <use href="#spark" transform="translate(52 118) scale(.78)"/>
+    <use href="#spark" transform="translate(335 220) scale(1.42)"/>
+    <use href="#spark" transform="translate(368 185) scale(.64)"/>
+  </g>
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="366" height="244" viewBox="0 0 366 244">
+  <defs>
+    <g id="bell">
+      <path fill="#ffc64a" d="M50 38L31 15L48 5L75 35L102 62L90 86Z"/>
+      <path fill="#ff5c45" d="M31 83C-1 21 86 -15 116 32Z"/>
+      <path fill="none" stroke="#ffb081" stroke-width="6" d="M34 57Q36 40 56 30"/>
+      <path fill="#fe3244" d="M21 76L113 24Q125 20 128 36L33 91Q17 90 21 76Z" stroke-width="6"/>
+    </g>
+    <g id="dial">
+      <circle r="16" fill="#fff9db" stroke="none"/>
+      <path d="M-11 7A13 13 0 0 1 9 -10" stroke="#ffdfa0" stroke-width="3"/>
+      <circle r="3.4" fill="#192344" stroke="none"/>
+    </g>
+    <g id="column">
+      <use xlink:href="#dial"/>
+      <use xlink:href="#dial" y="34"/>
+      <use xlink:href="#dial" y="68"/>
+    </g>
+    <g id="pair">
+      <use xlink:href="#column"/>
+      <use xlink:href="#column" x="34"/>
+      <use xlink:href="#column" x="68"/>
+      <use xlink:href="#column" x="102"/>
+    </g>
+  </defs>
+  <g fill="none" stroke="#192344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#ffc449" d="M59 191L46 235H72L97 193ZM307 191L320 235H294L269 193ZM174 75V41H192V75Z"/>
+    <rect x="160" y="28" width="46" height="20" rx="9" fill="#ffb832"/>
+    <use xlink:href="#bell"/>
+    <use xlink:href="#bell" transform="translate(366 0) scale(-1 1)"/>
+    <rect x="24" y="62" width="318" height="155" rx="44" fill="#047a92"/>
+    <rect x="24" y="62" width="318" height="144" rx="42" fill="#43debe"/>
+    <path d="M37 112Q37 75 72 75H134M148 75H154" stroke="#bcfff0" stroke-width="7"/>
+    <rect x="40" y="77" width="286" height="114" rx="30" fill="#192344" stroke="none"/>
+    <g transform="translate(58 100)">
+      <use xlink:href="#pair"/>
+      <use xlink:href="#pair" x="148"/>
+      <!-- Coordinated minute and hour hands read 12:34. -->
+      <path stroke="#827e88" stroke-width="5" d="M0 0L-9 9M0 34L-9 43M0 68L-9 77M216 68L207 77"/>
+      <path stroke-width="6.3" d="M34 0V68
+        M68 0H102V34H68V68H102
+        M148 0H182V68H148M182 34H148
+        M216 0V34H250M250 0V68"/>
+      <path stroke="#ffa348" stroke-width="9" d="M125 17V18M125 50V51"/>
+    </g>
+    <path fill="#ffcd41" stroke-width="6" d="M28 119L5 141H19L10 163L40 135H25ZM335 141L355 120L348 141H362L333 168L344 141Z"/>
+  </g>
+</svg>

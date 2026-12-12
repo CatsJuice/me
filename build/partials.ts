@@ -193,7 +193,7 @@ function renderToy(project: Project): string {
   const embedAttr = embed
     ? ` data-embed="${escape(embed)}"`
     : ''
-  return `<li><a class="toy" href="${escape(project.url)}" target="_blank" rel="noopener noreferrer"${embedAttr}>`
+  return `<li><a class="toy" data-project-id="${project.id}" href="${escape(project.url)}" target="_blank" rel="noopener noreferrer"${embedAttr}>`
     + `<span class="cover${project.thumbFit === 'contain'
       ? ' contain'
       : ''}"${attrs}${style}>${posters}</span>`

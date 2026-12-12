@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="340" height="374" viewBox="0 0 340 374">
+  <defs>
+    <linearGradient id="gold" x1="0" x2=".88" y2="1">
+      <stop stop-color="#fffde4"/>
+      <stop offset=".23" stop-color="#ffce54"/>
+      <stop offset=".38" stop-color="#fff495"/>
+      <stop offset=".58" stop-color="#ffa018"/>
+      <stop offset=".8" stop-color="#fff08a"/>
+      <stop offset="1" stop-color="#ffa720"/>
+    </linearGradient>
+    <linearGradient id="ruby" x1=".3" x2=".7" y2="1">
+      <stop stop-color="#ff7063"/>
+      <stop offset=".36" stop-color="#ff3b37"/>
+      <stop offset="1" stop-color="#c90126"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".24" y2=".97">
+      <stop stop-color="#13528f"/>
+      <stop offset=".5" stop-color="#223574"/>
+      <stop offset="1" stop-color="#091f42"/>
+    </linearGradient>
+    <path id="rim" d="M151 11Q170 -2 189 11L206 22L230 21Q250 20 259 38L269 57L290 67Q306 73 306 94L305 117L318 135Q329 151 318 167L305 185L306 208Q306 227 290 235L269 245L259 264Q250 282 230 281L206 280L189 291Q170 304 151 291L134 280L110 281Q90 282 81 264L71 245L50 235Q34 227 34 208L35 185L22 167Q11 151 22 135L35 117L34 94Q34 73 50 67L71 57L81 38Q90 20 110 21L134 22Z"/>
+    <g id="tail">
+      <path fill="url(#ruby)" d="M22 331L78 203L171 251L113 369L82 320Z"/>
+      <path fill="#ffbd4f" stroke="none" d="M40 323L90 213L100 219L54 320ZM106 350L157 244L147 239L99 339Z"/>
+      <path fill="#791534" opacity=".65" stroke="none" d="M55 266L75 222L167 253L135 316L101 298Q79 297 55 266Z"/>
+      <path fill="#ff8a81" stroke="none" d="M67 312L81 283L89 290L77 310Z"/>
+    </g>
+    <g id="horn">
+      <path fill="#fff1b8" d="M106 127Q57 110 88 55Q93 90 133 89Z"/>
+      <path d="M81 85L98 79M86 105L109 87" stroke="#e78b21" stroke-width="5"/>
+      <path fill="url(#ruby)" d="M100 169Q68 170 53 129Q71 140 94 126L116 130Z"/>
+      <path fill="none" d="M73 144Q84 151 97 146" stroke-width="5"/>
+    </g>
+    <g id="eye">
+      <path fill="none" d="M112 142Q117 134 126 138" stroke-width="5"/>
+      <ellipse fill="#251b37" cx="124" cy="164" rx="11" ry="14" stroke-width="4"/>
+      <circle cx="128" cy="160" r="4" fill="#ffffe6" stroke="none"/>
+      <ellipse cx="108" cy="184" rx="11" ry="5" fill="#ff7d73" stroke="none"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#tail"/>
+    <use xlink:href="#tail" transform="translate(340 0) scale(-1 1)"/>
+    <use xlink:href="#rim" fill="#c06923" y="7"/>
+    <use xlink:href="#rim" fill="url(#gold)"/>
+    <circle cx="170" cy="151" r="126" fill="url(#blue)" stroke="#ae580d" stroke-width="6"/>
+    <circle cx="170" cy="151" r="122" fill="none" stroke="#fff496" stroke-width="4"/>
+    <circle cx="170" cy="151" r="115" fill="none" stroke="#ffdc75" stroke-dasharray="1 12" stroke-width="4"/>
+    <!-- Enamel ox, with polished raised edges -->
+    <g stroke="url(#gold)" stroke-width="7">
+      <use xlink:href="#horn"/>
+      <use xlink:href="#horn" transform="translate(340 0) scale(-1 1)"/>
+      <path fill="url(#ruby)" d="M170 82C116 82 91 109 88 163C63 204 110 232 170 232C230 232 277 204 252 163C249 109 224 82 170 82Z"/>
+      <path fill="url(#ruby)" d="M146 104C122 111 113 72 141 70Q157 47 187 66C214 55 228 88 208 102Q198 109 188 105C181 130 148 126 146 104Z"/>
+      <path fill="none" stroke="#ff9990" stroke-width="6" d="M149 76Q162 66 177 76M100 152Q101 132 112 121"/>
+      <use xlink:href="#eye"/>
+      <use xlink:href="#eye" transform="translate(340 0) scale(-1 1)"/>
+      <path fill="#ff8261" d="M170 177C88 177 92 245 170 245C248 245 252 177 170 177Z"/>
+      <path fill="none" stroke="#ffc28c" stroke-width="4" d="M122 206Q130 190 158 189"/>
+      <path fill="none" stroke="#621d34" stroke-width="6" d="M152 218Q170 235 188 218"/>
+      <g fill="#7e2336" stroke="none">
+        <ellipse cx="148" cy="204" rx="6" ry="7"/>
+        <ellipse cx="192" cy="204" rx="6" ry="7"/>
+      </g>
+    </g>
+    <path fill="#fffef0" stroke-width="6" d="M45 28Q49 61 82 67Q49 71 45 106Q41 71 7 67Q41 61 45 28ZM294 165Q299 201 335 207Q299 211 294 247Q290 211 255 207Q290 201 294 165Z"/>
+    <path fill="#fffde5" stroke="none" d="M224 30L234 39L219 36L208 26ZM55 211L54 222L45 212L47 195ZM88 237L108 258L136 270L115 270Z"/>
+  </g>
+</svg>

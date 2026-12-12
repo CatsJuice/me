@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="310" viewBox="0 0 400 310">
+  <defs>
+    <g id="lane" stroke-width="5">
+      <path fill="#fff3c9" d="M22 141 66 92l45 48v113H22Z"/>
+      <path fill="#e36b43" d="m9 144 41-58 81-15 24 63-45 19-44-49-39 48Z"/>
+      <path d="m52 87 78-13 26 61-43 15Z" fill="#f89353"/>
+      <path d="M31 177h68v15H31Zm1 43h67v34H32Z" fill="#f8764c"/>
+      <path d="M43 177v-31h39v31m-40 75v-41h39v41" fill="#87dbef"/>
+      <path d="M62 146v31m0 34v40M41 160h40m-44 65h49M15 192h91"/>
+      <path d="m29 136 22-32" stroke="#ffba6c" stroke-width="6"/>
+    </g>
+    <g id="tree" stroke-width="6">
+      <path fill="#42b978" d="M39 246c-34 4-44-28-23-42-9-15 5-31 17-29 14-24 43-5 38 12 24 3 24 30 11 40q-3 26-43 19Z"/>
+      <path d="M28 205q-3-12 9-13 8-15 18-5" stroke="#c8f060" stroke-width="9" fill="none"/>
+      <path d="M47 267v-56m-18 5 18 18 19-23" fill="none"/>
+    </g>
+    <g id="lantern" stroke-width="5">
+      <path d="M95 116v46m0 46v24"/>
+      <path d="M88 215v18m14-18v18" stroke="#df3e30" stroke-width="6"/>
+      <path d="M81 137h28v73H81Z" fill="#ffc749"/>
+      <ellipse cx="95" cy="173" rx="35" ry="29" fill="#ff3e36"/>
+      <path d="M89 146q-23 25-1 54m14-54q22 27 0 54" stroke="#a32730" fill="none" stroke-width="4"/>
+      <path d="M70 172q1-8 8-13" stroke="#fff3be" fill="none"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Brick-lined Shanghai lane and a map pin above the rooftops -->
+    <path fill="#e6a763" d="M10 263 70 241h260l60 22-146 41h-88Z"/>
+    <path fill="#86bc93" d="M41 106Q10 80 33 62q8-10 21-6C57 33 98 33 95 56q41-7 46 23Zm231-13c-9-38 23-56 42-38 12-21 45-3 39 15 34-4 30 44 6 48Z"/>
+    <use href="#lane"/>
+    <use href="#lane" transform="translate(400) scale(-1 1)"/>
+    <path d="M282 120c16-30 46-49 46-72a46 43 0 1 0-92 0c0 28 35 55 46 72Z" fill="#ff4d38"/>
+    <circle cx="282" cy="48" r="19" fill="#fff5cd" stroke-width="6"/>
+    <use href="#tree"/>
+    <use href="#tree" transform="translate(400) scale(-1 1)"/>
+    <!-- Shikumen gateway -->
+    <path fill="#d65934" d="M95 250V112l105-73 105 73v138l-58 22h-94Z"/>
+    <path d="M101 139h197m-194 27h195m-197 27h193m-193 27h195m-179 26h162M137 139v27m129-27v27M116 166v27m167-27v27m-151 0v27m137-27v27" stroke="#ffb975" stroke-width="5"/>
+    <path fill="#292b49" d="M151 271v-80a49 49 0 0 1 98 0v80Z"/>
+    <path fill="#81d9ed" stroke-width="4" d="M175 260v-61a25 25 0 0 1 50 0v61Z"/>
+    <path d="M173 199l23 15 30-21v79h-53Z" fill="#ffd485" stroke-width="4"/>
+    <path d="M173 219l17 9v25m36-40-13 10v28" fill="none" stroke-width="5"/>
+    <path d="M154 279l39-35h16l37 35Z" fill="#fff4c9" stroke-width="4"/>
+    <path fill="#ffeda8" d="M133 274v-87c0-83 134-83 134 0v87h-22v-84c0-57-90-57-90 0v84Z"/>
+    <path d="M127 179h32v12h-32Zm114 0h32v12h-32ZM124 256h37v22h-37Zm115 0h37v22h-37Z" fill="#fff4cd" stroke-width="5"/>
+    <path fill="#ff8649" d="M81 109Q153 70 177 32h46q26 38 96 77l-5 16H86Z"/>
+    <path d="M76 106q71-28 98-79h52q25 51 98 79l-10 14q-57-21-99-74h-30q-45 53-99 74Z" fill="#fff0ba" stroke-width="6"/>
+    <path d="M172 32h56" stroke="#df6639" stroke-width="5"/>
+    <use href="#lantern"/>
+    <use href="#lantern" transform="translate(400) scale(-1 1)"/>
+    <!-- Hand-lettered enamel street sign -->
+    <rect x="109" y="67" width="182" height="76" rx="9" fill="#1c666f"/>
+    <rect x="117" y="75" width="166" height="60" rx="5" fill="none" stroke="#ffc057" stroke-width="3"/>
+    <path d="M130 89h32v33h-32Zm16 0v33m-16-17h32m19-18h33l-15 13q7 10 1 23l-9-1m-12-17 40-2m17-15v28m-8-16 15-2m-15 23 16-8m14-27 4 5m-15 6 26-2m-15 3q-1 13-11 24m10-17 13-1q0 13-4 19l-6-1" fill="none" stroke="#fff6d3" stroke-width="5.4"/>
+    <path d="M100 291q100-18 200 0l-36 12q-62-12-128 0Z" stroke-width="5" fill="#56bbcd"/>
+  </g>
+</svg>
