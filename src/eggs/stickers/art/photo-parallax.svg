@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="320" viewBox="0 0 400 320">
+  <defs>
+    <linearGradient id="gold" x2=".25" y2="1">
+      <stop stop-color="#fff3ac"/>
+      <stop offset=".24" stop-color="#ffbd44"/>
+      <stop offset=".55" stop-color="#e77a27"/>
+      <stop offset=".65" stop-color="#fff092"/>
+      <stop offset="1" stop-color="#ffa337"/>
+    </linearGradient>
+    <linearGradient id="fur" x2="0" y2="1">
+      <stop stop-color="#ffdb7e"/>
+      <stop offset="1" stop-color="#e88232"/>
+    </linearGradient>
+    <g id="corner" stroke-width="5">
+      <path d="M36 27C18 7-4 38 16 49-2 57 14 84 37 67c28-15 22-31 47-36C68 9 48 8 36 27Z" fill="#ffd662"/>
+      <path d="M29 34q-9 9 6 15 2-14 23-22M26 56l-6 4" fill="none" stroke="#cb6a29" stroke-width="4"/>
+    </g>
+    <g id="eye" stroke="none">
+      <ellipse rx="11" ry="13" fill="#192344"/>
+      <circle cx="3" cy="-5" r="4" fill="white"/>
+    </g>
+    <g id="flourish" fill="none" stroke="#ffd46d" stroke-width="5">
+      <path d="M15 26Q7 0-5 9c-9 7 4 18 7 6m14 10Q5 3 14-10q4 10 13 15-12 1-11 20m1 1c3-12 21-21 22-6 1 10-12 7-8 1m-23 9 17 1"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- A carved gilt frame and a dark velvet backdrop -->
+    <g transform="translate(8 5) scale(.96 1) rotate(-5 200 160)">
+      <rect x="25" y="35" width="350" height="221" rx="9" fill="url(#gold)"/>
+      <rect x="35" y="45" width="330" height="201" rx="5" fill="#bf5834" stroke-width="4"/>
+      <rect x="43" y="53" width="314" height="185" fill="#ffde89" stroke-width="5"/>
+      <path d="M53 63h294v164H53Z" fill="#186168" stroke-width="4"/>
+      <path d="M57 157q31-40 23-91h34q-18 69-57 102ZM343 66v110q-44-49-47-110Z" stroke="none" fill="#0f404f"/>
+      <path d="M59 150q22-26 22-80m262 87q-19-26-24-86" fill="none" stroke="#43aa96" stroke-width="6"/>
+      <use href="#corner"/>
+      <use href="#corner" transform="translate(400) scale(-1 1)"/>
+      <use href="#corner" transform="translate(0 291) scale(1 -1)"/>
+      <use href="#corner" transform="translate(400 291) scale(-1 -1)"/>
+    </g>
+    <!-- Paws cross the bottom rail of the portrait -->
+    <path fill="url(#fur)" d="M133 164q91-72 151 0c28 16 39 49 59 59 46 14 47 58 8 60-46 7-95-28-118-62l-28 13c-7 17 3 21 4 40 4 47-86 56-91 9Z"/>
+    <path d="M252 189q33 23 55 27c22 6 58 11 67 44-47 19-109-12-122-71Z" fill="#fff1bd" stroke="none"/>
+    <path d="M320 278q-1-20 14-25m13 28q-4-17 8-25M175 307q-5-15 3-25m-29 24q-7-13 1-24" stroke-width="6" fill="none"/>
+    <path d="M150 237q-10 20-8 28c17-25 44 0 55-4l-5-32Z" fill="#fff1bd" stroke="none"/>
+    <path d="M142 140c-58 18-49 80-100 123q66 10 87 26 5-53 53-104l54 1q26 38 73 37-23-62-53-82Z" fill="#32305c"/>
+    <path d="M140 147q-2 33-72 121l27 9q11-51 69-102m81-7q13 29 50 44" fill="none" stroke="#b05b77" stroke-width="8"/>
+    <path d="M45 262q60 7 81 24 11-56 55-101l63-3q26 37 63 39" stroke="#ffbe47" fill="none" stroke-width="7"/>
+    <use href="#flourish" transform="translate(121 210) rotate(27)"/>
+    <use href="#flourish" transform="translate(92 242) rotate(19) scale(.74)"/>
+    <path d="M203 194q-16 16 0 35 18-19 0-35Z" fill="#58eedc" stroke-width="5"/>
+    <!-- Pleated ruff -->
+    <path fill="#fff9dd" d="M122 104q-24-3-21 20-22 12-3 26-5 21 15 20 3 17 22 14 11 20 28 10 13 19 31 6 20 15 35-3 22 11 32-11 22 6 26-14 22-2 16-21 20-23-6-32 1-19-23-17Z"/>
+    <path d="m107 127 36 12m-34 13 31-5m-12 22 27-17m-6 29 22-21m5 27 9-24m20 28 1-30m22 23-10-26m32 16-16-22m36 11-24-16m44 0-26-6" stroke="#8c9bbc" stroke-width="6"/>
+    <!-- Golden retriever -->
+    <g transform="rotate(6 206 86)">
+      <path fill="url(#fur)" d="M110 91c-6-49 39-85 89-85s100 26 94 88c-6 46-45 71-90 71-43 0-89-22-93-74Z"/>
+      <path fill="#c3632e" d="M148 26q-50 1-63 39-17 57 10 79 18 17 35-22c8-22-1-63 18-96Zm111-2c60-1 81 71 51 111q-21 25-36-10c-9-20 8-63-15-101Z"/>
+      <path d="M125 46q-31 12-28 63m189-64q25 16 20 58" stroke="#ffad4b" fill="none" stroke-width="9"/>
+      <path d="M161 51q5-7 16-6m53-1q9-2 16 4" stroke="#fff3c1" stroke-width="8"/>
+      <use href="#eye" x="165" y="76"/>
+      <use href="#eye" x="243" y="76"/>
+      <path d="M179 123q-4 50 28 51 31 0 25-51Z" fill="#fc5e75" stroke-width="6"/>
+      <path d="M206 132v19" stroke="#a52a49" stroke-width="5"/>
+      <path d="M203 70c-12 0-19 21-31 25-38 13-12 71 33 39 42 32 72-23 35-38-14-6-21-26-37-26Z" fill="#fff0c2" stroke="none"/>
+      <path d="M161 128q17 25 44 6 28 19 44-7m-44 7v-18" stroke-width="5" fill="none"/>
+      <path d="M184 99c0-13 41-13 41 0q-1 14-20 20-19-6-21-20Z" fill="#192344"/>
+      <path d="m194 99 11-2" stroke="white" stroke-width="5"/>
+    </g>
+    <path d="M59 89q3 25 21 28-18 3-21 29-4-26-20-29 16-3 20-28Zm287 32q3 16 16 21-13 4-16 21-3-17-15-21 12-5 15-21Z" fill="#fff79e" stroke-width="5"/>
+  </g>
+</svg>

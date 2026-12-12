@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="324" viewBox="0 0 300 324">
+  <defs>
+    <radialGradient id="bell" cx=".42" cy=".06" r=".97">
+      <stop stop-color="#fff2fd"/>
+      <stop offset=".24" stop-color="#ffadde"/>
+      <stop offset=".52" stop-color="#bf9eff"/>
+      <stop offset=".84" stop-color="#66dbff"/>
+      <stop offset="1" stop-color="#9dffe9"/>
+    </radialGradient>
+    <linearGradient id="arms" x1="0" y1=".22" x2="0" y2="1">
+      <stop stop-color="#7865e7"/>
+      <stop offset=".43" stop-color="#ffaceb"/>
+      <stop offset="1" stop-color="#8af6ff"/>
+    </linearGradient>
+    <linearGradient id="pearl" x2=".5" y2="1">
+      <stop stop-color="#fff9ff"/>
+      <stop offset=".42" stop-color="#66f6f2"/>
+      <stop offset="1" stop-color="#7993ff"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#192344" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Sweeping tendrils, behind the ruffled oral arms. -->
+    <g fill="url(#arms)">
+      <path d="M88 126C119 215 38 178 42 224C44 248 83 242 66 272C59 284 46 274 52 265C63 251 17 257 21 218C27 168 80 196 64 136Z"/>
+      <path d="M188 131C236 147 206 224 251 216C285 209 285 254 266 255C248 256 272 230 249 235C185 243 217 185 169 167Z"/>
+      <path d="M117 123C164 196 92 203 135 240C173 273 112 290 136 300C149 306 139 323 122 316C78 297 145 275 111 252C51 212 139 188 91 138Z"/>
+      <path d="M172 142C125 187 203 194 167 244C142 278 204 298 226 272C241 254 222 251 217 260C204 276 179 264 190 251C236 200 156 182 205 150Z"/>
+      <path d="M141 137C80 215 164 187 140 241C127 269 161 278 162 256C163 243 194 238 165 204C144 180 198 170 181 135Z"/>
+    </g>
+    <path stroke="#fff8ff" stroke-width="5" fill="none" d="M69 191C51 201 29 198 32 225M100 221Q94 237 114 244M130 270Q131 280 120 288M142 177C124 209 171 207 152 241M195 210Q203 226 184 244M202 277Q215 278 221 268M221 190Q224 211 236 221"/>
+    <g fill="url(#pearl)">
+      <circle cx="229" cy="49" r="24"/>
+      <circle cx="258" cy="31" r="13" stroke-width="7"/>
+      <circle cx="266" cy="163" r="25"/>
+      <circle cx="275" cy="196" r="10" stroke-width="6"/>
+    </g>
+    <path fill="none" stroke="#fff" stroke-width="6" d="M226 36L231 36M254 29L256 27M274 148Q282 152 282 160M275 194L274 194"/>
+    <g transform="rotate(9 150 120)">
+      <ellipse fill="#735ad6" cx="150" cy="143" rx="101" ry="38"/>
+      <path fill="url(#bell)" d="M35 126C41 -25 250 -30 265 121C267 147 254 162 238 162Q225 163 216 151C209 177 174 177 165 158C151 189 114 179 109 161C97 176 68 171 65 153C48 166 33 148 35 126Z"/>
+      <path fill="#997cef" opacity=".52" stroke="none" d="M45 123Q61 141 83 101C102 71 185 77 211 89C233 102 218 43 187 22C227 48 251 84 254 119Q240 147 212 131Q196 152 166 142C147 160 121 158 111 145Q78 160 65 136Q50 155 45 123Z"/>
+      <g fill="none" stroke="#fff">
+        <path d="M62 85Q76 43 118 30" stroke-width="13"/>
+        <path d="M139 25L148 25M58 105L59 101"/>
+      </g>
+      <g fill="#192344" stroke="none">
+        <ellipse cx="101" cy="111" rx="10" ry="15"/>
+        <ellipse cx="195" cy="111" rx="10" ry="15"/>
+        <ellipse cx="85" cy="130" rx="14" ry="7" fill="#ff8ec0"/>
+        <ellipse cx="211" cy="130" rx="14" ry="7" fill="#ff8ec0"/>
+      </g>
+      <path d="M132 115C133 127 146 129 148 119C152 129 164 126 165 115" stroke-width="6" fill="none"/>
+      <g stroke="none" fill="#fff">
+        <circle cx="99" cy="105" r="4"/>
+        <circle cx="193" cy="105" r="4"/>
+        <circle cx="142" cy="59" r="5"/>
+        <circle cx="210" cy="77" r="5"/>
+        <circle cx="183" cy="36" r="4"/>
+        <circle cx="126" cy="74" r="3"/>
+        <path d="M172 40Q174 62 191 64Q174 67 172 88Q169 67 153 64Q169 62 172 40Z"/>
+      </g>
+    </g>
+    <!-- The little reef fish peeking around the bell. -->
+    <g transform="rotate(-13 47 142)" fill="#ffad44" stroke-width="7">
+      <path d="M36 141Q18 123 9 126Q19 142 9 159Q22 161 36 149C61 178 89 149 86 141Q66 111 36 141Z"/>
+      <path d="M43 141Q42 144 46 150L55 154Q50 143 55 132L46 136Z" stroke="none" fill="#fff6d2"/>
+      <circle cx="69" cy="140" r="4.8" fill="#192344" stroke="none"/>
+    </g>
+  </g>
+</svg>

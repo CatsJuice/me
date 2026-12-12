@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="420" height="314" viewBox="0 0 420 314">
+  <defs>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#ff5665"/>
+      <stop offset=".46" stop-color="#ffac40"/>
+      <stop offset="1" stop-color="#ffde65"/>
+    </linearGradient>
+    <linearGradient id="sea" x2=".18" y2=".85">
+      <stop stop-color="#71f6d4"/>
+      <stop offset=".46" stop-color="#0bc1ce"/>
+      <stop offset="1" stop-color="#1778c2"/>
+    </linearGradient>
+    <path id="word" fill-rule="evenodd" d="
+      M94 218C104 206 115 175 94 177C77 178 50 219 54 239C58 258 88 243 116 221L122 229C87 274 28 284 29 238C30 205 68 157 103 159C134 161 123 200 109 211Q104 217 94 218Z
+      M162 206Q174 211 185 203L182 214Q172 221 160 218C149 252 111 263 109 237C107 215 128 191 147 192Q161 191 162 206Z
+      M146 203C138 203 124 225 127 236Q133 244 147 216Q139 209 146 203Z
+      M178 196L197 192Q187 214 184 233Q196 224 203 206C199 193 218 184 217 199Q216 219 183 247L167 247Q165 223 178 196Z
+      M261 225C237 258 198 251 210 220C218 199 235 189 248 191C273 195 251 222 226 224Q224 245 260 215Z
+      M229 217Q246 210 244 201Q240 198 229 217Z
+      M287 224C265 255 240 251 252 215C260 191 278 156 295 157C315 158 302 191 271 216Q261 247 287 213Z
+      M274 204Q297 178 293 170Q288 168 274 204Z
+      M330 224C306 257 267 251 279 220C287 199 304 189 317 191C342 195 320 222 295 224Q293 244 329 215Z
+      M298 217Q315 210 313 201Q309 198 298 217Z
+      M338 193L349 171L369 167L356 192L381 190L374 201L351 203C343 220 328 251 364 221L367 229C340 257 311 253 324 220L332 204L322 205L327 194Z"/>
+  </defs>
+  <g stroke="#192344" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Sunset above the bay -->
+    <path fill="url(#dusk)" d="M47 165a157 157 0 0 1 314 0Z"/>
+    <circle cx="210" cy="126" r="60" fill="#fff9ae" stroke="none"/>
+    <path fill="#ffb443" stroke="none" d="M137 112H277L140 119ZM140 127H286V136H140Z"/>
+    <path fill="#fffad3" stroke="none" d="M155 65Q151 50 170 50Q184 25 203 48Q223 44 226 60ZM244 93Q243 78 258 79Q269 59 288 76Q307 76 309 88Z"/>
+    <path fill="none" stroke-width="5" d="M221 69Q232 68 237 75Q240 65 250 63M251 47Q257 45 263 50Q264 42 272 41"/>
+    <path fill="url(#sea)" d="M43 132H365Q360 144 369 152C375 124 396 125 393 138Q391 146 386 151Q414 143 411 162Q411 170 397 173Q410 184 385 196Q390 221 342 245C284 304 112 312 49 242C18 207 8 183 23 176Q8 163 24 160L45 158Z"/>
+    <path fill="#f1fff1" stroke="none" d="M202 144L287 141L246 149ZM240 163L365 148L284 169ZM378 168Q391 155 403 159L383 166ZM45 208Q20 193 26 184Q38 181 45 208Z"/>
+    <path fill="none" stroke="#0f779d" stroke-width="5" d="M195 158L234 154M52 207L40 194M350 181L390 172"/>
+    <!-- Sailboat -->
+    <path fill="#ed5040" d="M258 151Q319 146 353 134L339 156Q319 165 281 164Z" stroke-width="5"/>
+    <path fill="#fff7da" stroke-width="5" d="M309 53L322 132L258 141Q283 120 309 53Z"/>
+    <path fill="#f95238" stroke="none" d="M289 105L314 96L317 111L277 124Z"/>
+    <path fill="#f95238" stroke-width="5" d="M323 83Q345 99 350 124L331 129Z"/>
+    <!-- Sandcastle -->
+    <path fill="#ffd577" d="M48 154Q73 129 110 134Q158 114 208 141Q231 142 240 160C196 181 100 187 48 154Z" stroke-width="5"/>
+    <path fill="#ffd577" stroke-width="5" d="M106 142L112 117H104V98H116V106H126V98H137V114H190V98H201V106H211V98H222V117H215L222 144Z"/>
+    <path fill="#ee914f" stroke="none" d="M119 120H127V140H114ZM202 120H211L216 140H198Z"/>
+    <path fill="#ffee9c" d="M134 145L142 100L135 94V77H147V86H156V77H168V86H177V77H189V94L182 100L190 145" stroke-width="5"/>
+    <path d="M155 147V130C155 118 170 118 170 130V147M162 74V43" stroke-width="5" fill="#192344"/>
+    <path d="M162 43L190 50L162 59Z" fill="#ff5353" stroke-width="4"/>
+    <!-- Palm -->
+    <path fill="#192344" stroke="none" d="M70 54L93 33L113 34L116 59Z"/>
+    <path fill="#ce7241" d="M75 149Q74 98 53 69L66 65Q99 101 98 143Z"/>
+    <path fill="none" stroke-width="4" d="M74 92L81 87M80 112L90 108M81 133L95 127"/>
+    <path fill="#13c590" d="M59 67Q14 72 5 110Q20 97 29 98L40 85L39 94Q48 83 59 81Q33 107 52 130Q53 110 69 81L87 98L87 86L108 103Q106 80 79 69Q103 57 132 76Q121 46 77 52Q88 34 116 36Q92 13 62 48Q59 27 30 19Q52 49 49 53Q19 40 5 67Q37 59 59 67Z" stroke-width="6"/>
+    <path fill="none" stroke="#a3f058" stroke-width="5" d="M71 64Q98 46 116 62M61 63Q40 65 30 78"/>
+    <circle fill="#ff9c48" cx="64" cy="77" r="8" stroke-width="5"/>
+    <circle fill="#ffbd55" cx="78" cy="71" r="7" stroke-width="5"/>
+    <!-- Hand-lettered surf script -->
+    <g transform="rotate(-8 201 211)">
+      <path fill="#192344" d="M61 250Q219 248 366 208L355 236Q257 267 72 277Z"/>
+      <path fill="#ffe35e" stroke-width="10" d="M55 285Q167 245 363 261L336 282Q193 256 55 285Z"/>
+      <use xlink:href="#word" stroke-width="17" transform="translate(0 7)"/>
+      <use xlink:href="#word" fill="#ff6344" stroke-width="4" stroke="#ff6344" transform="translate(0 7)"/>
+      <use xlink:href="#word" fill="#fff7db" stroke-width="9"/>
+      <use xlink:href="#word" fill="#fff7db" stroke="none"/>
+    </g>
+    <path fill="#fff5ab" stroke-width="5" d="M355 61Q358 82 373 86Q358 90 355 109Q352 90 337 86Q352 82 355 61ZM34 136Q36 148 48 150Q36 152 34 166Q32 152 20 150Q32 148 34 136Z"/>
+  </g>
+</svg>

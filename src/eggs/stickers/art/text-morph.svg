@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="350" height="232" viewBox="0 0 350 232">
+  <defs>
+    <path id="upper" fill-rule="evenodd" d="M7 177V153L26 150L77 25L128 23L178 149L197 152V177H113V154L128 149L121 129H73L65 149L82 153V177ZM79 102H115L97 54Z"/>
+    <path id="lower" fill-rule="evenodd" d="M226 128C170 107 260 50 290 90Q300 103 296 134L292 176Q290 197 312 175C328 195 302 215 278 210Q259 207 255 194C221 224 176 210 185 172Q191 142 255 136L257 118Q259 96 229 106Q239 117 226 128ZM254 155C224 158 218 182 233 184Q244 186 252 175Z"/>
+  </defs>
+  <g stroke="#192344" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
+    <path fill="#ffe7a7" stroke="none" d="M64 104L120 30L212 24L267 59L253 111L96 173Z"/>
+    <path fill="#9260f4" d="M165 71L231 88L322 169L305 217L230 203L110 222L66 203Z"/>
+    <use xlink:href="#upper" x="6" y="12" fill="#513bbf"/>
+    <use xlink:href="#upper" fill="#a78aff"/>
+    <path stroke="#e6d7ff" stroke-width="7" d="M39 147L83 37H107M16 162H39M136 162H162" fill="none"/>
+    <!-- Loose pieces of the first glyph flow into a new one. -->
+    <path fill="#ffce40" d="M124 44C166 -1 241 10 266 41L290 19L289 78L220 83L238 65Q199 32 124 44Z"/>
+    <path fill="none" stroke="#fff09d" stroke-width="6" d="M165 28Q210 15 247 39"/>
+    <path fill="#47e9cd" stroke-width="6" d="M149 73L166 62L175 81L159 90ZM174 99L193 105L186 123L168 116ZM139 110L156 105L162 123L145 130Z"/>
+    <path fill="#ffd94d" stroke-width="6" d="M52 184C99 219 143 205 176 161L191 188C150 235 85 237 52 184Z"/>
+    <use xlink:href="#lower" fill="#b72376" x="7" y="9"/>
+    <use xlink:href="#lower" fill="#ff73a8"/>
+    <path fill="none" stroke="#ffc5ce" stroke-width="7" d="M217 108Q235 84 264 91M201 170Q212 150 244 148"/>
+    <path fill="#62ead1" d="M306 80Q311 115 344 120Q311 124 306 160Q302 124 269 120Q302 115 306 80ZM60 6Q62 30 83 33Q62 36 60 59Q57 36 37 33Q57 30 60 6Z"/>
+  </g>
+</svg>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="346" height="253" viewBox="0 0 346 253">
+  <defs>
+    <linearGradient id="paper" x2="1" y2=".2">
+      <stop stop-color="#ffe6ad"/>
+      <stop offset=".28" stop-color="#fff9df"/>
+      <stop offset=".54" stop-color="#fff9df"/>
+      <stop offset=".76" stop-color="#ffdd93"/>
+      <stop offset="1" stop-color="#fffbe8"/>
+    </linearGradient>
+    <path id="s" d="M48 11L36 20C31 8 14 16 23 22L36 30C54 47 23 75 1 55L9 43C18 53 34 45 24 39L14 33C-8 17 29 -13 48 11Z"/>
+  </defs>
+  <g stroke="#192344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Sheet arcs forward, then unrolls over the opposite corner. -->
+    <path fill="#2a79e3" d="M103 247C49 250 6 199 12 120L215 139C218 214 258 221 305 203Z"/>
+    <path fill="#1954aa" stroke="none" d="M20 154L129 160L87 238Q58 238 39 210Z"/>
+    <path fill="#49c6ff" d="M50 177L41 133L10 115L116 46L176 83L144 208Z"/>
+    <path fill="url(#paper)" d="M10 115C71 56 132 140 53 226C130 140 174 222 275 210C348 201 351 123 283 17C185 -20 59 33 10 115Z"/>
+    <path fill="#4dbbff" d="M103 247Q70 245 47 221C126 128 187 259 264 139Q254 214 289 207C235 244 181 218 103 247Z"/>
+    <path fill="none" stroke="#95f1fd" stroke-width="6" d="M66 217C113 174 213 240 256 167"/>
+    <path fill="none" stroke="#172a51" stroke-width="4" d="M192 222Q226 221 246 212"/>
+    <path fill="none" stroke="#d7ac6d" stroke-width="6" d="M268 53Q303 100 291 163"/>
+    <!-- CSS in a bent baseline, above the highlighted declarations -->
+    <g stroke="none" fill="#224dc7">
+      <path d="M145 64L131 74C129 60 111 73 110 92Q111 105 127 93L136 103C117 122 96 115 96 95C95 67 132 37 145 64Z"/>
+      <use xlink:href="#s" transform="translate(141 45) rotate(-6) scale(.9 1)"/>
+      <use xlink:href="#s" transform="translate(195 38) rotate(4) scale(.84 1)"/>
+    </g>
+    <g fill="none" stroke-width="9">
+      <path d="M107 136Q127 123 152 122M220 121L255 125M100 160Q125 147 147 147"/>
+      <path stroke="#02aba7" d="M172 120H201M167 146L220 149"/>
+    </g>
+    <path fill="#ff7347" d="M276 30L305 7L309 36L341 38L321 66L339 89L305 91L289 112L274 90L242 96L252 65L237 46L263 44L263 18Z"/>
+    <path fill="none" stroke="#fff5d4" stroke-width="7" d="M272 52L262 61L272 69M294 43L280 77M303 51L313 60L302 69"/>
+  </g>
+</svg>

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="464" height="242" viewBox="0 0 464 242">
+  <defs>
+    <g id="cap">
+      <rect width="20" height="21" rx="2"/>
+      <path fill="#141d3c" fill-opacity=".28" d="M0 0L3 3V16H17L20 1V21H0Z"/>
+      <path stroke="#fff" opacity=".5" stroke-width="1.5" d="M2 2H18"/>
+    </g>
+    <g id="four">
+      <use xlink:href="#cap"/>
+      <use xlink:href="#cap" x="22"/>
+      <use xlink:href="#cap" x="44"/>
+      <use xlink:href="#cap" x="66"/>
+    </g>
+    <g id="dozen">
+      <use xlink:href="#four"/>
+      <use xlink:href="#four" x="88"/>
+      <use xlink:href="#four" x="176"/>
+    </g>
+    <g id="three">
+      <use xlink:href="#cap"/>
+      <use xlink:href="#cap" x="22"/>
+      <use xlink:href="#cap" x="44"/>
+    </g>
+    <g id="coil">
+      <path fill="#50e9e1" d="M0 8L6 31Q7 36 12 34Q18 33 16 27L10 4Q8 0 3 2Q-1 3 0 8Z" stroke-width="4"/>
+      <path stroke="#fff" stroke-width="3" d="M5 7L7 14"/>
+    </g>
+    <g id="turns">
+      <use xlink:href="#coil"/>
+      <use xlink:href="#coil" x="10"/>
+      <use xlink:href="#coil" x="20"/>
+    </g>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round" stroke="#192344" stroke-width="8">
+    <!-- Coiled cable -->
+    <path d="M104 74Q109 28 151 28H369" fill="none" stroke-width="16"/>
+    <path d="M104 74Q109 28 151 28H369" fill="none" stroke="#14bece" stroke-width="6"/>
+    <use xlink:href="#turns" x="162" y="10"/>
+    <use xlink:href="#turns" x="192" y="10"/>
+    <use xlink:href="#turns" x="222" y="10"/>
+    <use xlink:href="#turns" x="252" y="10"/>
+    <rect x="377" y="15" width="43" height="25" fill="#ffc841" stroke-width="6"/>
+    <path stroke-width="5" d="M404 24V25M404 32V33"/>
+    <rect x="340" y="7" width="49" height="41" rx="10" fill="#385695"/>
+    <path d="M355 18H375" stroke="#7198db" stroke-width="5"/>
+    <!-- Deep red FC750R case and tenkeyless layout -->
+    <g transform="translate(28 0) skewX(-7)">
+      <path fill="#af1533" d="M7 207L9 75L432 62L438 77V222Q438 235 426 235H21L7 220Z"/>
+      <rect x="7" y="57" width="423" height="164" rx="9" fill="#ff3b3f"/>
+      <path stroke="#ff916e" stroke-width="5" d="M15 198V66H319M335 66H351"/>
+      <path fill="#192344" stroke="none" d="M19 72H43V98H19ZM61 72H153V98H61ZM161 72H253V98H161ZM261 72H351V98H261ZM19 99H351V212H19ZM357 72H425V98H357ZM357 99H425V145H357ZM357 189H379V167H403V189H425V212H357Z"/>
+      <g transform="translate(21 74)" fill="#45639c" stroke="none">
+        <use xlink:href="#cap"/>
+        <use xlink:href="#four" x="43" fill="#fff6dc"/>
+        <use xlink:href="#four" x="142"/>
+        <use xlink:href="#four" x="242" fill="#fff6dc"/>
+        <use xlink:href="#three" x="338"/>
+        <use xlink:href="#three" x="338" y="27"/>
+        <use xlink:href="#three" x="338" y="49"/>
+        <use xlink:href="#cap" x="360" y="95"/>
+        <use xlink:href="#three" x="338" y="117"/>
+        <use xlink:href="#dozen" y="27" fill="#fff6dc"/>
+        <use xlink:href="#cap" x="264" y="27" fill="#fff6dc"/>
+        <use xlink:href="#cap" transform="translate(286 27) scale(2.1 1)"/>
+        <use xlink:href="#cap" transform="translate(0 49) scale(1.55 1)"/>
+        <use xlink:href="#dozen" x="33" y="49" fill="#fff6dc"/>
+        <use xlink:href="#cap" transform="translate(297 49) scale(1.55 1)" fill="#fff6dc"/>
+        <use xlink:href="#cap" transform="translate(0 71) scale(1.8 1)"/>
+        <use xlink:href="#four" x="38" y="71" fill="#fff6dc"/>
+        <use xlink:href="#four" x="126" y="71" fill="#fff6dc"/>
+        <use xlink:href="#three" x="214" y="71" fill="#fff6dc"/>
+        <use xlink:href="#cap" transform="translate(280 71) scale(2.4 1)"/>
+        <use xlink:href="#cap" transform="translate(0 93) scale(2.4 1)"/>
+        <use xlink:href="#four" x="50" y="93" fill="#fff6dc"/>
+        <use xlink:href="#four" x="138" y="93" fill="#fff6dc"/>
+        <use xlink:href="#cap" x="226" y="93" fill="#fff6dc"/>
+        <use xlink:href="#cap" x="248" y="93" fill="#fff6dc"/>
+        <use xlink:href="#cap" transform="translate(270 93) scale(2.9 1)"/>
+        <use xlink:href="#three" transform="translate(0 115) scale(1.25 1)"/>
+        <rect x="82" y="115" width="137" height="21" rx="3" fill="#d7c6b6"/>
+        <rect x="86" y="115" width="129" height="16" rx="3" fill="#fff6dc"/>
+        <use xlink:href="#four" transform="translate(221 115) scale(1.24 1)"/>
+        <path stroke="#d64d42" stroke-width="3" stroke-dasharray="1 21" d="M9 34H278M42 56H313M48 78H278M60 100H265"/>
+        <path stroke="#faf4e6" stroke-width="3" fill="none" d="M367 105L370 101L373 105M367 125L370 129L373 125M350 123L346 126L350 129M390 123L394 126L390 129M291 79H312V75M292 78L295 75M292 79L295 82"/>
+      </g>
+    </g>
+    <path fill="#ffcd41" stroke-width="6" d="M72 5L80 28L105 29L85 44L91 68L71 54L49 67L56 43L36 27L61 27Z"/>
+  </g>
+</svg>

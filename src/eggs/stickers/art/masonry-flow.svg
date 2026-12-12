@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="358" height="278" viewBox="0 0 358 278">
+  <defs>
+    <linearGradient id="sky" x2=".1" y2="1">
+      <stop stop-color="#355aed"/><stop offset=".6" stop-color="#70ddff"/><stop offset="1" stop-color="#ffedb5"/>
+    </linearGradient>
+    <path id="leaf" d="M0 0Q0 -20 27 -23Q22 -4 0 0Z"/>
+    <path id="petal" d="M0 0C-38 -40 24 -51 0 0Z"/>
+  </defs>
+  <g stroke="#192344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="matrix(1 -.1 0 1 18 40)">
+      <path fill="#192344" d="M17 32H312V177H17Z"/>
+      <!-- Cascading travel and nature photos, with their card captions. -->
+      <rect x="5" y="16" width="105" height="125" rx="17" fill="#fffbdb"/>
+      <rect x="16" y="28" width="83" height="81" rx="10" fill="#00695f" stroke="none"/>
+      <g stroke="none" fill="#69e477" transform="translate(19 107) rotate(-43)">
+        <path d="M0 -2L97 -3V2L0 2Z" fill="#caf669"/>
+        <use href="#leaf" x="15"/><use href="#leaf" x="38"/><use href="#leaf" x="61"/>
+        <use href="#leaf" transform="translate(8) scale(1 -1)"/><use href="#leaf" transform="translate(32) scale(1 -1)"/><use href="#leaf" transform="translate(56) scale(1 -1)"/>
+        <path d="M75 0Q90 -14 104 0Q90 9 75 0Z" fill="#c9ef56"/>
+      </g>
+      <path d="M22 125H63M86 125H90" stroke-width="6"/>
+      <rect x="5" y="141" width="105" height="68" rx="16" fill="#ff8758"/>
+      <path d="M22 164H68M22 181H46" stroke="#fff8be"/>
+      <rect x="215" y="29" width="103" height="100" rx="16" fill="#183188"/>
+      <rect x="225" y="39" width="83" height="79" rx="10" fill="#905bf3" stroke="none"/>
+      <g transform="translate(267 79)" fill="#ffaee4" stroke="none">
+        <use href="#petal"/><use href="#petal" transform="rotate(60)"/><use href="#petal" transform="rotate(120)"/>
+        <use href="#petal" transform="rotate(180)"/><use href="#petal" transform="rotate(240)"/><use href="#petal" transform="rotate(300)"/>
+        <circle r="12" fill="#ffeb66"/>
+      </g>
+      <rect x="215" y="129" width="103" height="108" rx="15" fill="#fff8d8"/>
+      <rect x="226" y="140" width="80" height="62" rx="8" stroke="none" fill="#ff4924"/>
+      <circle cx="265" cy="172" r="24" fill="#ffd05a" stroke="none"/>
+      <path d="M231 187H298L303 199H231Z" fill="#d22d5d" stroke="none"/>
+      <path d="M233 218H266M289 218H297" stroke-width="6"/>
+      <rect x="110" y="-12" width="105" height="75" rx="16" fill="#58dfe5"/>
+      <path d="M128 11H163M128 28H193" stroke="#ecffff"/>
+      <rect x="110" y="63" width="105" height="179" rx="14" fill="#fff9de"/>
+      <rect x="120" y="74" width="85" height="131" rx="10" fill="url(#sky)" stroke="none"/>
+      <circle cx="171" cy="113" r="21" fill="#fff5bd" stroke="none"/>
+      <path fill="#5187e2" stroke-width="5" d="M120 183L146 126L167 156L185 137L205 165V204H120Z"/>
+      <path fill="#fff8e6" stroke="none" d="M133 161L146 132L162 155L148 148L144 160L140 153Z"/>
+      <path fill="#02bf94" stroke="none" d="M121 174Q158 196 204 162V203H121Z"/>
+      <path d="M128 222H170M192 222H197" stroke-width="6"/>
+    </g>
+    <!-- Drag handle -->
+    <g transform="translate(310 128) rotate(9)">
+      <path fill="#ffd844" d="M-16 -17V-35L-40 0L-16 35V17H16V35L40 0L16 -35V-17Z"/>
+      <path d="M-18 -6H18" stroke="#fffbcc" stroke-width="6"/>
+    </g>
+    <path fill="#fff18e" stroke-width="6" d="M37 126Q35 158 5 161Q34 167 37 196Q42 167 68 161Q42 156 37 126Z"/>
+  </g>
+</svg>

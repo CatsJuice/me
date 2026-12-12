@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="242" viewBox="0 0 384 242">
+  <defs>
+    <linearGradient id="glass" x1=".4" y1="0" x2=".5" y2="1">
+      <stop stop-color="#fff9ee"/><stop offset=".6" stop-color="#96ddfc"/><stop offset="1" stop-color="#6d9af7"/>
+    </linearGradient>
+    <linearGradient id="song" x2=".2" y2="1">
+      <stop stop-color="#ff987f"/><stop offset=".33" stop-color="#ff5770"/><stop offset="1" stop-color="#ed1c63"/>
+    </linearGradient>
+    <linearGradient id="chat" x2=".1" y2="1">
+      <stop stop-color="#b6fc5c"/><stop offset="1" stop-color="#0ccd8d"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#192344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Magnification wave in a glass Dock -->
+    <path d="M9 159Q11 130 25 126L362 121Q378 124 377 143V177Q377 204 349 204H36Q8 204 9 179Z" fill="#687bdc"/>
+    <path d="M30 113Q42 99 63 97H323Q344 96 352 113L375 159Q379 189 351 189H34Q3 189 9 154Z" fill="url(#glass)"/>
+    <path d="M45 182L79 106H105L70 182ZM84 182L119 106H131L96 182ZM268 182L302 107H328L296 182Z" stroke="none" fill="#effdff"/>
+    <g transform="translate(14 100) rotate(-11 34 34)" stroke-width="6">
+      <rect x="0" y="0" width="65" height="65" rx="15" fill="#fff9ee"/>
+      <path d="M9 18H27L33 23H56V49H9Z" fill="#4899fe" stroke="none"/>
+      <path d="M9 28H56V48H9Z" fill="#69dbfc" stroke="none"/>
+    </g>
+    <g transform="translate(64 67) rotate(-5 43 43)" stroke-width="7">
+      <rect width="87" height="87" rx="21" fill="url(#chat)"/>
+      <path fill="#fff" stroke="none" d="M23 71L28 62C3 48 17 18 42 18C79 18 82 62 45 65L36 64Z"/>
+    </g>
+    <g transform="translate(307 99) rotate(11 32 32)" stroke-width="6">
+      <rect width="65" height="65" rx="15" fill="#ffaf37"/>
+      <circle cx="43" cy="21" r="9" fill="#fffbc1" stroke="none"/>
+      <path d="M4 48L21 25L39 43L49 32L61 48Q61 61 48 61H15Q5 60 4 48Z" fill="#ff5347" stroke="none"/>
+    </g>
+    <g transform="translate(232 67) rotate(6 43 43)" stroke-width="7">
+      <rect width="87" height="87" rx="21" fill="#2d98fa"/>
+      <rect x="14" y="22" width="59" height="44" rx="6" fill="#fff" stroke="none"/>
+      <path d="M12 25L44 51L75 25" stroke="#2d98fa" stroke-width="4" fill="none"/>
+    </g>
+    <g transform="translate(130 22) rotate(-6 62 62)">
+      <rect width="126" height="126" y="7" rx="31" fill="#b12755"/>
+      <rect width="126" height="126" rx="31" fill="url(#song)"/>
+      <path fill="#fff" stroke="none" d="M44 80V38Q44 32 49 31L94 23Q102 22 102 29V82C102 102 71 104 71 90Q70 78 91 76V46L55 53V92C55 110 23 115 23 98Q24 85 44 84Z"/>
+      <path d="M13 43V30Q15 15 32 13H46" stroke="#ffdcc9" stroke-width="6" fill="none"/>
+    </g>
+    <path d="M74 174H80M178 174H198M300 174H306" stroke-width="7"/>
+    <path d="M208 113L292 163L256 171L283 212L256 231L229 188L206 218Z" fill="#fff"/>
+    <path d="M219 133L265 160L238 165L269 210L259 216L230 169L217 185Z" fill="#192344" stroke="none"/>
+    <path d="M119 8Q116 33 88 38Q117 41 119 70Q123 42 149 38Q123 34 119 8ZM270 35Q268 51 251 53Q268 56 270 73Q274 56 290 53Q274 51 270 35Z" stroke-width="6" fill="#ffff9e"/>
+  </g>
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="382" height="310" viewBox="0 0 382 310">
+  <defs>
+    <!-- Tiny irregular four-colour blocks of TV static. -->
+    <pattern id="grain" patternUnits="userSpaceOnUse" width="33" height="26">
+      <rect width="33" height="26" fill="#7672bb"/>
+      <path d="M0 0H9V5H0ZM8 15H17V20H8ZM24 6H30V13H24ZM19 21H27V26H19Z" fill="#f5f5ff"/>
+      <path d="M11 0H20V8H11ZM0 11H8V18H0ZM27 16H33V21H27ZM7 22H13V26H7Z" fill="#363873"/>
+      <path d="M13 9H24V14H13ZM22 0H32V5H22ZM1 19H6V24H1ZM20 14H25V21H20Z" fill="#72dff7"/>
+    </pattern>
+    <linearGradient id="mint" x2=".2" y2="1">
+      <stop stop-color="#a2fff2"/><stop offset="1" stop-color="#28cbbc"/>
+    </linearGradient>
+    <path id="sliders" d="M0 0H44M0 22H44M0 44H44"/>
+    <path id="word" fill-rule="evenodd" d="M0 56V0H15L27 29V0H41V56H26L14 28V56ZM46 18Q46 -2 67 -2Q88 -2 88 18V38Q88 58 67 58Q46 58 46 38ZM62 15V41C62 49 72 49 72 41V15C72 7 62 7 62 15ZM93 0H109V56H93ZM139 18Q140 10 134 10Q130 10 130 14C130 23 155 19 155 39Q155 58 134 58Q114 58 114 37H129Q128 45 134 45Q139 45 139 40C139 31 114 36 114 15Q114 -2 134 -2Q154 -2 154 18ZM160 0H196V13H175V21H193V34H175V43H196V56H160Z"/>
+  </defs>
+  <g stroke="#192344" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
+    <path d="M91 29L172 87L226 15" stroke-width="11" fill="none"/>
+    <circle cx="91" cy="28" r="11" fill="#ff5a77"/>
+    <circle cx="226" cy="16" r="10" fill="#ff5a77"/>
+    <g transform="rotate(-5 194 170)">
+      <path fill="#765cc1" d="M74 229V275Q74 289 87 289H115L127 251H253L270 289H299Q309 289 309 277V229Z"/>
+      <path d="M142 78C142 40 211 40 211 78Z" fill="url(#mint)"/>
+      <rect x="34" y="77" width="316" height="194" rx="30" fill="#4d70bc"/>
+      <rect x="34" y="68" width="316" height="190" rx="30" fill="url(#mint)"/>
+      <path d="M62 80H199M212 80H230" stroke="#f2ffdf" stroke-width="5"/>
+      <rect x="52" y="89" width="207" height="150" rx="25" fill="#475292"/>
+      <rect x="62" y="98" width="188" height="133" rx="29" fill="url(#grain)" stroke-width="6"/>
+      <path d="M101 108L198 108L165 220H68Z" fill="#fff" opacity=".18" stroke="none"/>
+      <path d="M81 126Q82 113 101 113H119" stroke="#fff" fill="none"/>
+      <g transform="translate(65 144) rotate(-5) skewX(-8)">
+        <use href="#word" stroke-width="16"/>
+        <use href="#word" y="5" stroke="none" fill="#ff5d5d"/>
+        <use href="#word" stroke="none" fill="#fff69e"/>
+      </g>
+      <g transform="translate(276 113)">
+        <use href="#sliders" stroke-width="7"/>
+        <g fill="#ff4266" stroke-width="4">
+          <rect x="3" y="-9" width="12" height="18" rx="3"/>
+          <rect x="32" y="13" width="12" height="18" rx="3"/>
+          <rect x="10" y="35" width="12" height="18" rx="3"/>
+        </g>
+      </g>
+      <circle cx="298" cy="206" r="25" fill="#faf8df"/>
+      <path d="M286 219L310 194" stroke-width="10"/>
+    </g>
+    <path fill="#ffe850" d="M14 50L78 107L48 101L61 143L8 89L34 94ZM299 30L366 13L341 52L374 43L312 112L328 70L305 77L326 42L297 49Z"/>
+  </g>
+</svg>

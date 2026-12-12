@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="382" height="262" viewBox="-6 -10 382 262">
+  <defs>
+    <linearGradient id="ink" x2=".25" y2="1">
+      <stop stop-color="#93fff7"/>
+      <stop offset=".45" stop-color="#24c7ff"/>
+      <stop offset="1" stop-color="#6581ff"/>
+    </linearGradient>
+    <linearGradient id="barrel" x2="0" y2="1">
+      <stop stop-color="#6f7ae5"/>
+      <stop offset=".55" stop-color="#7051cf"/>
+      <stop offset="1" stop-color="#412267"/>
+    </linearGradient>
+    <!-- Hand-lettered as a continuous path, like the project's signature. -->
+    <path id="svg" d="M102 63C181 -20 38 5 41 77C42 109 103 112 94 147C84 188 2 184 17 158C28 138 76 178 126 96C107 181 144 159 171 108C184 77 156 90 169 106C184 128 208 79 231 104M233 101C196 81 159 177 200 151Q215 142 237 108C202 199 185 236 153 233C118 226 181 175 265 136"/>
+  </defs>
+  <g stroke="#192344" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M71 135C137 100 171 32 276 72L293 118Q139 123 71 168Z" fill="#192344" stroke-width="14"/>
+    <!-- Cubic Bézier segment with square anchors and control handles -->
+    <path d="M94 132C136 1 240 22 299 111" stroke-width="18" fill="none"/>
+    <path d="M94 132C136 1 240 22 299 111" stroke-width="7" stroke="#ff699b" fill="none"/>
+    <path d="M158 27H244" stroke-width="9"/>
+    <circle cx="157" cy="27" r="10" fill="#ff73b6" stroke-width="6"/>
+    <circle cx="251" cy="27" r="10" fill="#ff73b6" stroke-width="6"/>
+    <rect x="180" y="15" width="24" height="24" rx="3" fill="#ffdb48" stroke-width="7"/>
+    <use href="#svg" stroke-width="30" fill="none"/>
+    <use href="#svg" stroke-width="17" stroke="#3e3695" fill="none" y="4"/>
+    <use href="#svg" stroke-width="17" stroke="url(#ink)" fill="none"/>
+    <path d="M55 58Q63 43 82 35M20 169Q39 180 66 170M155 230Q166 231 178 216" stroke-width="5" stroke="#e2ffff" fill="none"/>
+    <g transform="translate(251 143) rotate(-48)" stroke-width="8">
+      <!-- Gold nib and its ink channel -->
+      <path d="M0 0Q29 -13 43 -35L85 -27V27L43 35Q29 13 0 0Z" fill="#ffba2e"/>
+      <path d="M22 -5Q35 -15 47 -27L74 -21V-12L48 -16Z" fill="#fff6a8" stroke="none"/>
+      <path d="M22 6L45 27L72 22V12L47 18Z" stroke="none" fill="#ee6838"/>
+      <path d="M0 0H42" stroke-width="5"/><circle cx="42" r="8" fill="#192344"/>
+      <rect x="68" y="-32" width="80" height="64" rx="16" fill="url(#barrel)"/>
+      <path d="M91 -18H129" stroke="#d8bcff" stroke-width="7"/>
+      <rect x="62" y="-37" width="21" height="74" rx="7" fill="#ffcc34"/>
+      <path d="M72 -26V-14" stroke="#fff9c5" stroke-width="6"/>
+      <path d="M97 0H134" stroke="#291960" stroke-width="6"/>
+    </g>
+    <path d="M308 120Q306 151 273 157Q306 164 308 194Q313 164 342 157Q313 151 308 120Z" stroke-width="7" fill="#ffed6b"/>
+  </g>
+</svg>

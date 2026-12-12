@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="300" viewBox="0 0 420 300">
+  <defs>
+    <linearGradient id="steel" x2=".24" y2="1">
+      <stop stop-color="#717b9b"/>
+      <stop offset="1" stop-color="#313556"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".7" y2=".65">
+      <stop stop-color="#389dd9"/>
+      <stop offset="1" stop-color="#82f6f9"/>
+    </linearGradient>
+    <g id="roller" stroke-width="5">
+      <circle r="19" fill="#78819f"/>
+      <circle r="8" fill="#ffbc32"/>
+    </g>
+    <g id="cone" stroke-width="6">
+      <path d="M-26 0-5-68Q0-76 5-68L26 0Z" fill="#ff542b"/>
+      <path d="M-9-42H9l4 14h-26Z" fill="#ffefc8" stroke="none"/>
+      <rect x="-31" y="-8" width="62" height="13" rx="4" fill="#ff8c30"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M213 85q32-50 64-49c62-2 98 61 90 127l-76 42H42l6-32Z" fill="#65d3ed" stroke-width="5"/>
+    <path d="M234 139c-10-15 7-30 20-26 0-29 42-29 45-5 21-8 32 15 19 31Z" stroke="none" fill="#fcfcec"/>
+    <path d="M142 80 90 34l38 14-16-34 28 24 9-32 18 77Zm210 45 40-32-16 25 29-8-21 23 28 5-36 16Z" fill="#ffe259" stroke-width="6"/>
+    <!-- Haul road -->
+    <path d="m9 246 46-35 176 25 39-26 27 11 34-30 67 30 16 43-40 24-123-5-54 12-162-17Z" fill="#d57638"/>
+    <path d="m29 248 35-27 163 25 50-26 20 7 37-27 60 23 12 40-47 12-109-7-94 15Z" fill="#f9be65" stroke="none"/>
+    <path d="m280 274 18-6m-28-28 10-5m80-7 16 6m2 34 10-7" stroke="#c86434" stroke-width="6"/>
+    <use href="#cone" transform="translate(282 261) scale(.94)"/>
+    <path d="m316 267 27-22 21 22Z" fill="#985241" stroke-width="6"/>
+    <path d="M231 198q-4-22 15-25c-9-23 20-35 34-16 5 9 5 18 16 16q30-7 34 23 27-11 33 8c29-17 40 24 16 29q-9 4-23-7-6 10-26-1t-29-8l-32-3q-22 8-38-16Z" fill="#ffe599" stroke-width="6"/>
+    <path d="M250 189q16-9 21 4m52 19q19-14 28-5" stroke="#fffce5" fill="none" stroke-width="6"/>
+    <!-- Articulated boom, pistons, digging bucket -->
+    <path d="m162 161 40-87 78-53" stroke-width="18" fill="none"/>
+    <path d="m162 161 40-87 78-53" stroke="#e1f2ff" stroke-width="6" fill="none"/>
+    <path d="m165 179 54-98 65-61c15-15 45-1 31 18l-57 72-49 78Z" fill="#ffc22f"/>
+    <path d="m197 143 38-56 53-46" stroke="#fff5ad" stroke-width="8" fill="none"/>
+    <path d="m235 119 27-36" stroke-width="17" stroke="#ee831c"/>
+    <path d="m346 119-39-68 12-22 59 93Z" fill="#a3b8cb" stroke-width="6"/>
+    <path d="m365 121 11-5 11 20-14 9Z" fill="#ff9a1c" stroke-width="5"/>
+    <path d="M308 9q14 0 18 18l31 92-18 6-46-88Q282 11 308 9Z" fill="#ffbc28"/>
+    <path d="m318 49 22 58" fill="none" stroke="#ee7e1d"/>
+    <circle cx="307" cy="27" r="8" fill="#f6efd4" stroke-width="6"/>
+    <circle cx="226" cy="94" r="8" fill="#faf0c7" stroke-width="6"/>
+    <path d="m316 164-7-22 20-16 20 11 11 21-22 16Z" fill="#ae5738" stroke-width="5"/>
+    <path d="M342 116h27l14 19q8 35-15 56l-62-8-20-28 30 8q21 3 26-47Z" fill="url(#steel)"/>
+    <path d="m344 173 20 2 6-27" fill="none" stroke="#91a6bd" stroke-width="6"/>
+    <!-- Crawlers -->
+    <path d="M109 181h91v43h-91Z" fill="#515773"/>
+    <rect x="59" y="207" width="201" height="73" rx="36" fill="url(#steel)"/>
+    <rect x="66" y="215" width="186" height="57" rx="28" fill="none" stroke-dasharray="2 11"/>
+    <rect x="75" y="222" width="168" height="43" rx="21" fill="#343d5b"/>
+    <use href="#roller" x="96" y="243"/>
+    <use href="#roller" x="139" y="243"/>
+    <use href="#roller" x="181" y="243"/>
+    <use href="#roller" x="223" y="243"/>
+    <!-- Safety yellow cab -->
+    <path d="M34 130h79V80q0-13 13-13h65q15 0 20 17l21 64 4 39q1 9-11 9H42q-14 0-14-14v-44Z" fill="#ffbe23"/>
+    <path d="M112 130v65m-47-69V96h-9" fill="none"/>
+    <path d="M129 148V85h59q6 0 9 11l17 52Z" fill="url(#glass)" stroke-width="6"/>
+    <path d="m136 122 21-34h16l-36 56Zm27 22 32-48 3 10-24 38Z" fill="#dcffff" stroke="none"/>
+    <path d="M165 88v60m-34 15h15m-13 17h81" stroke-width="6"/>
+    <path d="M117 66h91" stroke-width="11"/>
+    <path d="M137 59V49q0-15 13-15t13 15v10Z" fill="#ff6635" stroke-width="6"/>
+    <path d="M36 175h72v16H36Z" fill="#f07a20" stroke="none"/>
+    <path d="M46 181h35m14 0h2" stroke-width="6"/>
+    <!-- Tiny hand-drawn TERRA branding -->
+    <path d="M38 145h11m-5 0v19m19-19h-8v19h8m-8-10h6m8 10v-19h8q5 9-2 9h-6m5 0 5 10m6 0v-19h8q5 9-2 9h-6m5 0 5 10m5 0 5-19 5 19m-9-6h8" stroke-width="4" fill="none" transform="translate(2) scale(.94 1)"/>
+    <use href="#cone" transform="translate(39 255) scale(.98)"/>
+  </g>
+</svg>

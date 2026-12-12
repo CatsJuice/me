@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="405" height="148" viewBox="0 0 405 148">
+  <g stroke="#181823" stroke-width="17" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M12 80V12h26c32 0 32 41 0 41H13M124 12H83v68h41M84 46h35M194 12h-42v68h42M153 46h36M221 12v68h39"/>
+    <path stroke="#1687ff" d="M283 80V12l24 49 24-49v68M394 12h-38v68h38M359 46h31"/>
+  </g>
+  <text x="202" y="136" text-anchor="middle" font-family="Arial, sans-serif" font-weight="bold" letter-spacing="-.7" font-size="42" fill="#181823">@cats_juice</text>
+</svg>

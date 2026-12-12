@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="360" height="294" viewBox="0 0 360 294">
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff985"/>
+      <stop offset=".36" stop-color="#ffb735"/>
+      <stop offset=".74" stop-color="#ff5344"/>
+      <stop offset="1" stop-color="#de2365"/>
+    </linearGradient>
+    <clipPath id="disc"><circle r="99"/></clipPath>
+    <path id="star" d="M0 -40Q3 -5 31 0Q3 4 0 40Q-4 5 -31 0Q-4 -4 0 -40Z"/>
+    <g id="words" fill-rule="evenodd">
+      <path d="M-2 56L8 0H30L38 56H24L23 45H13L11 56ZM14 34H22L19 11H18Z"/>
+      <path id="s" d="M40 35H53V41Q53 46 57 46Q61 46 61 41C61 30 40 31 40 15Q40 -1 57 -1Q74 -1 74 14V19H61V14Q61 9 57 9Q53 9 53 14C53 22 75 23 75 40Q75 57 57 57Q40 57 40 42Z"/>
+      <path id="t" d="M77 0H112V13H102V56H87V13H77Z"/>
+      <path d="M115 56V0H133Q149 0 149 16Q149 27 142 29L151 56H136L130 33H129V56ZM129 10V23H131Q136 23 136 16Q136 10 131 10Z"/>
+      <path id="o" d="M153 17Q153 -1 171 -1Q189 -1 189 17V39Q189 57 171 57Q153 57 153 39ZM167 16V40Q167 46 171 46Q175 46 175 40V16Q175 10 171 10Q167 10 167 16Z"/>
+      <use xlink:href="#s" x="160"/>
+      <path d="M238 0H252V21H260V0H274V56H260V33H252V56H238Z"/>
+      <use xlink:href="#o" x="125"/>
+      <use xlink:href="#t" x="239"/>
+    </g>
+  </defs>
+  <g stroke="#192344" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#192344" stroke-width="9" d="M58 186L78 120L92 90L122 38L218 25L276 73L287 82L258 186L35 262Z"/>
+    <!-- Long exposures in the green of Astro Shot's meteor. -->
+    <g stroke-width="8" fill="#50f9a8">
+      <path d="M124 57L25 24L106 80Z"/>
+      <path d="M103 94L9 70L94 117Z"/>
+      <path d="M283 132L348 112L265 158Z"/>
+    </g>
+    <path d="M83 60L51 37L103 61L96 69ZM68 94L28 77L89 96Z" fill="#fff" stroke="none"/>
+    <g transform="translate(178 112) rotate(-21)">
+      <ellipse rx="180" ry="43" fill="#ffb425" stroke-width="10"/>
+      <ellipse rx="154" ry="27" fill="#192344" stroke-width="5"/>
+      <g clip-path="url(#disc)" stroke="none">
+        <circle r="99" fill="url(#sun)"/>
+        <path fill="#fff4a4" d="M-97 -64Q-61 -45 -22 -48Q59 -51 103 -65V-53Q55 -34 9 -33H-14C-40 -33 -50 -25 -25 -24H11Q23 -22 11 -18Q-61 -11 -102 -28Z"/>
+        <path fill="#ff7735" d="M-101 -15Q-54 -4 -19 -7H26C44 -7 47 -13 66 -14L105 -23V8L-101 18Z"/>
+        <path fill="#ffb845" d="M-97 22L105 -3V26Q80 38 38 42C24 43 25 48 30 48Q66 46 98 40L92 47Q-3 80 -97 47Z"/>
+        <path fill="#cf2367" d="M-96 55Q-47 77 28 66L91 53L68 88L-59 88Z"/>
+        <path fill="#192344" opacity=".22" d="M40 -101C110 -52 88 80 -60 78L-20 110L110 99L100 -105Z"/>
+        <path stroke="#fffee2" stroke-width="8" fill="none" d="M-84 -17A85 85 0 0 1 -19 -83M-3 -85L7 -85"/>
+      </g>
+      <circle r="99" fill="none" stroke-width="10"/>
+      <path fill="#ffe94b" stroke-width="10" d="M-167 -16C-195 3 -147 29 0 24C105 21 182 8 167 -16C212 13 138 46 0 49C-158 53 -213 9 -167 -16Z"/>
+      <path fill="#ff6a32" stroke="none" d="M-169 10Q-91 56 159 12Q129 33 6 42Q-140 46 -169 10Z"/>
+      <path fill="#fff" stroke="none" d="M-149 17Q-100 32 -8 29Q-96 41 -149 17Z"/>
+    </g>
+    <use xlink:href="#star" transform="translate(280 48)" fill="#fff8b3" stroke-width="9"/>
+    <use xlink:href="#star" transform="translate(60 122) scale(.75)" fill="#fff" stroke-width="10"/>
+    <use xlink:href="#star" transform="translate(214 70) scale(.53)" fill="#fff" stroke-width="0"/>
+    <g transform="translate(20 208) rotate(-8) skewX(-12) scale(.90 1.02)">
+      <path d="M8 43H337L330 65L10 80L9 70L200 64L3 63Z" stroke-width="6" fill="#192344"/>
+      <use xlink:href="#words" stroke-width="17" fill="#192344"/>
+      <use xlink:href="#words" y="3" stroke="none" fill="#ff783c"/>
+      <use xlink:href="#words" stroke="none" fill="#fffbdc"/>
+      <path d="M12 70L298 63L12 77Z" stroke="none" fill="#ff5549"/>
+    </g>
+  </g>
+</svg>
