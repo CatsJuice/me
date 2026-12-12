@@ -166,6 +166,33 @@ export const projects: Project[] = [
 
   // Vibe coded, in display order.
   {
+    id: 25,
+    name: 'Covelet',
+    kind: 'web',
+    url: 'https://catsjuice.github.io/Covelet/',
+    video: 'covelet-2',
+    model: 'gpt',
+    github: 'https://github.com/CatsJuice/Covelet',
+  },
+  {
+    id: 24,
+    name: '田子坊',
+    kind: 'web',
+    url: 'https://catsjuice.github.io/tian-zi-fang/',
+    video: 'tian-zi-fang',
+    model: 'gpt',
+    github: 'https://github.com/CatsJuice/tian-zi-fang',
+  },
+  {
+    id: 26,
+    name: 'Nerina',
+    kind: 'web',
+    url: 'https://catsjuice.github.io/Nerina/',
+    video: 'nerina',
+    model: 'gpt',
+    github: 'https://github.com/CatsJuice/Nerina',
+  },
+  {
     id: 13,
     name: 'Sticker Forge',
     kind: 'web',
@@ -230,7 +257,7 @@ export const projects: Project[] = [
     kind: 'web',
     url: 'https://racing.oooo.so',
     video: 'racing-pro',
-    model: 'gpt',
+    model: 'claude',
   },
   {
     id: 20,
