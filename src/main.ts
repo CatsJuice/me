@@ -25,6 +25,7 @@ const posts = setupPosts({ lenis })
 setupViewer({ lenis })
 setupEggs(document.querySelector('#egg'), {
   lenis,
+  focusPreviews: previews.focusOnly,
   cover(on, tile) {
     previews.cover(on, tile)
     posts.cover(on, tile)

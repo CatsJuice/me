@@ -14,6 +14,18 @@ const cache = new WeakMap<HTMLElement, { key: string, shot: Promise<HTMLCanvasEl
 /** Cards and the work entries: what the snapshotting eggs lend out. */
 const CARDS = '.toys > li, .posts > li, .app-item, .job'
 
+// Copy the properties used by cards, labels and icons. Copying every computed
+// property (including all inherited custom properties) bloats every SVG clone.
+const shotStyles = `
+  display position top right bottom left box-sizing width height min-width min-height max-width max-height
+  margin padding border border-radius box-shadow background-color background-image background-size
+  background-repeat background-position overflow clip-path opacity visibility color fill stroke
+  object-fit object-position font-family font-size font-style font-weight line-height letter-spacing
+  text-align text-decoration text-overflow text-transform white-space word-break vertical-align
+  gap flex flex-direction flex-wrap align-items align-self justify-content grid-template-columns
+  grid-template-rows grid-column grid-row aspect-ratio transform transform-origin translate
+`.trim().split(/\s+/)
+
 function ratio(): number {
   return Math.min(detectTier().maxDpr, devicePixelRatio || 1)
 }
@@ -38,6 +50,7 @@ export function snapshot(el: HTMLElement): Promise<HTMLCanvasElement | null> {
     return had.shot
   const shot = toCanvas(el, {
     pixelRatio: ratio(),
+    includeStyleProperties: shotStyles,
     skipFonts: true,
     cacheBust: false,
     width: el.offsetWidth,

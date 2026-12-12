@@ -69,12 +69,35 @@ const cat: Egg = {
       return
     }
     const sfx = stage.sfx()
-    const { canvas, ctx } = stage.layer2d({ maxDpr: stage.maxDpr })
     const root = document.documentElement
     stage.style(root, { cursor: '' })
 
     const typical = cards.map(c => c.home.w).sort((a, b) => a - b)[Math.floor(cards.length / 2)]!
     const S = clamp(typical / 160, TUNE.size[0], TUNE.size[1])
+    // Three small sprites follow different points in the world. Their canvases stay at
+    // native resolution and stage shake remains independent of their local transforms.
+    const width = Math.ceil(192 * S)
+    const height = Math.ceil(180 * S)
+    const shadow = stage.layer2d({ width: 96, height: 20 })
+    const { canvas, ctx, dpr } = stage.layer2d({ width, height })
+    const dotLayer = stage.layer2d({ width: 36, height: 36 })
+    const shade = shadow.ctx.createRadialGradient(48, 48, 0, 48, 48, 48)
+    shade.addColorStop(0, 'rgba(21, 12, 28, 0.42)')
+    shade.addColorStop(0.46, 'rgba(21, 12, 28, 0.24)')
+    shade.addColorStop(1, 'rgba(21, 12, 28, 0)')
+    shadow.ctx.scale(1, 10 / 48)
+    shadow.ctx.fillStyle = shade
+    shadow.ctx.fillRect(0, 0, 96, 96)
+    shadow.canvas.style.opacity = '0'
+    const glow = dotLayer.ctx.createRadialGradient(18, 18, 0, 18, 18, 16)
+    glow.addColorStop(0, '#fff')
+    glow.addColorStop(0.1, '#ffe4e4')
+    glow.addColorStop(0.14, '#ff2727')
+    glow.addColorStop(0.27, 'rgba(255, 30, 30, 0.48)')
+    glow.addColorStop(1, 'rgba(255, 0, 0, 0)')
+    dotLayer.ctx.fillStyle = glow
+    dotLayer.ctx.fillRect(0, 0, 36, 36)
+    dotLayer.canvas.style.opacity = '0'
     const floor: Surface = {
       piece: null,
       left: -200,
@@ -1189,8 +1212,11 @@ const cat: Egg = {
     // ———— Each frame ————
     let blinkAt = rand(2, 5)
     let lastPaint = 0
-    let lastCat: { x: number, y: number, shadow: number } | null = null
-    let lastDot: { x: number, y: number } | null = null
+    let paintBudget = 0
+    let cursor = ''
+    let dotVisible = false
+    let lastLeft = Number.NaN
+    let lastTop = Number.NaN
     let lastPurr = 0
     stage.frame((dt) => {
       dt = Math.min(dt, 0.05)
@@ -1235,8 +1261,18 @@ const cat: Egg = {
       }
       if (walk === L.walk)
         L.stride = Math.max(0, L.stride - dt * 5)
-      if (asleep > 0 && L.sleep > 0.99 && !held && !leaving && clock - lastPaint < 1 / 24)
+      // Keep physics and input on the stage clock. Only rasterize the cat at
+      // 60 Hz, carrying unused time across frames on e.g. 90 and 144 Hz displays.
+      const resting = !held && !leaving && !laser.on && !chasing
+      const interval = resting && asleep > 0 && L.sleep > 0.99
+        ? 1 / 20
+        : resting && stage.reduced
+          ? 1 / 30
+          : 1 / 60
+      paintBudget += dt
+      if (paintBudget + 0.0005 < interval && laser.on === dotVisible)
         return
+      paintBudget = clamp(paintBudget - interval, -0.0005, interval)
       dt = clock - lastPaint
       lastPaint = clock
 
@@ -1328,7 +1364,6 @@ const cat: Egg = {
       L.blink = Math.max(0, L.blink - dt * 7)
 
       // the paw: batting, a stroke at a time: out over it, down, raked back, and up again
-      // the paw: batting, a stroke at a time
       if (bat >= 0) {
         strike(L, bat, (batAt.x - me.x) * me.dir / S, (batAt.y - me.y) / S)
         L.paw = Math.min(1, L.paw + dt * 14)
@@ -1360,7 +1395,7 @@ const cat: Egg = {
 
       // the cursor: an open hand over the cat, a closed one stroking
       const over = !leaving && (held || (pointer.in && onCat(pointer.x, pointer.y)))
-      root.style.cursor = held
+      const nextCursor = held
         ? 'grabbing'
         : laser.on
           ? 'none'
@@ -1368,49 +1403,51 @@ const cat: Egg = {
             ? 'grab'
             : ''
 
-      // ——— draw ———
-      if (lastCat) {
-        ctx.clearRect(lastCat.x - 96 * S, lastCat.y - 150 * S, 192 * S, 180 * S)
-        ctx.clearRect(lastCat.x - 45 * S, lastCat.shadow - 10 * S, 90 * S, 20 * S)
+      if (nextCursor !== cursor) {
+        cursor = nextCursor
+        root.style.cursor = cursor
       }
-      if (lastDot) {
-        ctx.clearRect(lastDot.x - 18, lastDot.y - 18, 36, 36)
-        lastDot = null
+
+      // Keep subpixel motion in the drawing, moving its backing surface by whole device pixels.
+      const left = Math.round((me.x - width / 2) * dpr) / dpr
+      const top = Math.round((me.y - height + 30 * S) * dpr) / dpr
+      const dark = stage.dark
+      if (lastLeft !== left || lastTop !== top) {
+        canvas.style.transform = `translate3d(${left}px, ${top}px, 0)`
+        lastLeft = left
+        lastTop = top
       }
+      ctx.clearRect(0, 0, width, height)
       const ground = me.airborne
         ? beneath(me.x, me.y)
         : me.y
-      lastCat = { x: me.x, y: me.y, shadow: ground }
-      const lift = Math.max(0, Math.min(1, (ground - me.y) / (180 * S)))
-      ctx.globalAlpha = (1 - lift) ** 1.5
-      ctx.fillStyle = stage.dark
-        ? 'rgba(0, 0, 0, 0.35)'
-        : 'rgba(40, 20, 20, 0.16)'
-      ctx.beginPath()
-      ctx.ellipse(me.x, ground, (34 + 6 * lift) * S, (4.5 + 3 * lift) * S, 0, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.globalAlpha = 1
+      const lift = clamp((ground - me.y) / (180 * S), 0, 1)
+      const breadth = S * (0.86 - 0.18 * L.sit + 0.22 * lift)
+      const softness = S * (0.63 + 0.32 * lift)
+      shadow.canvas.style.opacity = String((dark ? 1 : 0.65) * (1 - lift) ** 1.5)
+      shadow.canvas.style.transform = `translate3d(${me.x - 48}px, ${ground - 10}px, 0) scale(${breadth}, ${softness})`
       ctx.save()
-      ctx.translate(me.x, me.y)
+      ctx.translate(me.x - left, me.y - top)
       ctx.scale(me.dir * S, S)
-      drawCat(ctx, L, stage.dark
-        ? WHITE
-        : BLACK, landing)
+      drawCat(ctx, L, dark ? WHITE : BLACK, landing)
       ctx.restore()
       // asleep: z z z
       if (L.sleep > 0.5 && !held) {
-        ctx.fillStyle = stage.dark
+        ctx.fillStyle = dark
           ? 'rgba(255, 241, 221, 0.85)'
           : 'rgba(58, 42, 42, 0.75)'
         ctx.font = `italic 600 ${Math.round(12 * S)}px ui-serif, Georgia, serif`
         for (let i = 0; i < 3; i++) {
           const k = (clock * 0.45 + i / 3) % 1
           ctx.globalAlpha = Math.sin(Math.PI * k) * (L.sleep - 0.5) * 2
-          ctx.fillText('z', hd.x + me.dir * (6 + k * 22) * S, hd.y - (10 + k * 34) * S)
+          ctx.fillText('z', hd.x - left + me.dir * (6 + k * 22) * S, hd.y - top - (10 + k * 34) * S)
         }
         ctx.globalAlpha = 1
       }
-      // the laser dot, with a shiver to it
+      if (laser.on !== dotVisible) {
+        dotVisible = laser.on
+        dotLayer.canvas.style.opacity = dotVisible ? '1' : '0'
+      }
       if (laser.on) {
         const x = laser.x + (stage.reduced
           ? 0
@@ -1418,19 +1455,7 @@ const cat: Egg = {
         const y = laser.y + (stage.reduced
           ? 0
           : rand(-0.6, 0.6))
-        lastDot = { x, y }
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, 16)
-        glow.addColorStop(0, 'rgba(255, 40, 40, 0.85)')
-        glow.addColorStop(0.22, 'rgba(255, 30, 30, 0.45)')
-        glow.addColorStop(1, 'rgba(255, 0, 0, 0)')
-        ctx.fillStyle = glow
-        ctx.beginPath()
-        ctx.arc(x, y, 16, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.fillStyle = '#FFE4E4'
-        ctx.beginPath()
-        ctx.arc(x, y, 2.2, 0, Math.PI * 2)
-        ctx.fill()
+        dotLayer.canvas.style.transform = `translate3d(${x - 18}px, ${y - 18}px, 0)`
       }
     })
 
@@ -1482,6 +1507,7 @@ const cat: Egg = {
       }, -1)
       await stage.wait(0.44)
       canvas.style.opacity = '0'
+      shadow.canvas.style.opacity = '0'
       sfx.dispose()
     }
   },

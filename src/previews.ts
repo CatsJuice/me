@@ -13,6 +13,8 @@ interface Preview {
 
 export interface Previews {
   cover: (on: boolean, tile?: HTMLElement) => void
+  /** While the cards move, only play a preview on desktop hover or keyboard focus. */
+  focusOnly: (on: boolean) => void
   /** Theme changed: drop loaded videos so the next play uses the matching variant. */
   syncTheme: () => void
 }
@@ -42,6 +44,10 @@ function saveData(): boolean {
  */
 export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
   let covered = false
+  let focused = false
+  let current: Preview | undefined
+  let keyboard: Preview | undefined
+  let hovered: Preview | undefined
   const previews: Preview[] = Array.from(
     document.querySelectorAll<HTMLElement>('[data-video-light]'),
     el => ({
@@ -62,25 +68,82 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
     previews.forEach(p => observer.observe(p.el))
   }
 
-  if (autoplay && !saveData()) {
+  // Keep the last decoded frame visible while an egg moves the cards. Do not
+  // start every decoder again when a group of tiles moves through the viewport.
+  function select(next?: Preview): void {
+    if (!focused || next === current)
+      return
+    const previous = current
+    current = next
+    if (previous)
+      sync(previous)
+    if (next)
+      sync(next)
+  }
+  function blocked(preview: Preview): boolean {
+    return covered || (focused && preview !== current)
+  }
+  function activate(preview: Preview, restart = false): void {
+    preview.active = true
+    if (blocked(preview))
+      return
+    const video = ensureVideo(preview)
+    if (restart && video.readyState > 0)
+      video.currentTime = 0
+    sync(preview)
+  }
+
+  const auto = autoplay && !saveData()
+  if (auto) {
+    for (const preview of previews) {
+      const link = preview.el.closest('a') ?? preview.el
+      link.addEventListener('focusin', () => {
+        if (focused) {
+          keyboard = preview
+          select(preview)
+        }
+      })
+      link.addEventListener('focusout', () => {
+        if (keyboard === preview) {
+          keyboard = undefined
+          if (current === preview)
+            select(hovered)
+        }
+      })
+      if (media.coarsePointer.matches)
+        continue
+      link.addEventListener('pointerenter', () => {
+        if (focused) {
+          hovered = preview
+          select(preview)
+        }
+      })
+      link.addEventListener('pointerleave', () => {
+        if (hovered === preview) {
+          hovered = undefined
+          if (current === preview)
+            select(keyboard)
+        }
+      })
+    }
+
     if (media.coarsePointer.matches) {
-      const afterDwell = (preview: Preview): void => activate(preview, false, covered)
       observe((preview, visible) => {
         clearTimeout(preview.timer)
         if (visible)
-          preview.timer = setTimeout(afterDwell, TOUCH_DWELL_MS, preview)
+          preview.timer = setTimeout(activate, TOUCH_DWELL_MS, preview)
         else
           deactivate(preview)
       }, CENTER_BAND)
     }
     else {
       observe((preview, near) => {
-        if (near)
+        if (near && !blocked(preview))
           ensureVideo(preview)
       }, PRELOAD_MARGIN)
       observe((preview, visible) => {
         if (visible)
-          activate(preview, false, covered)
+          activate(preview)
         else
           deactivate(preview)
       }, '0px')
@@ -91,24 +154,24 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
       const link = preview.el.closest('a') ?? preview.el
       link.addEventListener('pointerenter', (e) => {
         if (e.pointerType === 'mouse')
-          activate(preview, true, covered)
+          activate(preview, true)
       })
       link.addEventListener('pointerleave', (e) => {
         if (e.pointerType === 'mouse')
           deactivate(preview)
       })
-      link.addEventListener('focusin', () => activate(preview, true, covered))
+      link.addEventListener('focusin', () => activate(preview, true))
       link.addEventListener('focusout', () => deactivate(preview))
     }
   }
 
   function sync(preview: Preview): void {
-    if (!preview.active || !preview.video)
+    if (!preview.active)
       return
-    if (document.hidden || covered || preview.el.closest('[inert]'))
-      preview.video.pause()
+    if (document.hidden || blocked(preview) || preview.el.closest('[inert]'))
+      preview.video?.pause()
     else
-      play(preview.video)
+      play(ensureVideo(preview))
   }
   function syncPlayback(): void {
     previews.forEach(sync)
@@ -116,6 +179,15 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
   document.addEventListener('visibilitychange', syncPlayback)
 
   return {
+    focusOnly(on) {
+      // Moving cards cross the touch autoplay band without a scroll gesture.
+      // Keep those decoders paused until the stage has restored the layout.
+      if (!auto || focused === on)
+        return
+      focused = on
+      current = hovered = keyboard = undefined
+      syncPlayback()
+    },
     cover(on, tile) {
       if (tile) {
         const el = tile.querySelector<HTMLElement>('[data-video-light]')
@@ -132,11 +204,12 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
       for (const preview of previews) {
         if (preview.base.light === preview.base.dark || !preview.video)
           continue
+        preview.video.pause()
         preview.video.remove()
         preview.video = undefined
         preview.el.classList.remove('playing')
         if (preview.active)
-          activate(preview, false, covered)
+          activate(preview)
       }
     },
   }
@@ -165,15 +238,6 @@ function ensureVideo(preview: Preview): HTMLVideoElement {
 }
 
 /** `restart`: start from the top (hover) rather than resume (scrolling back into view). */
-function activate(preview: Preview, restart: boolean, covered: boolean): void {
-  preview.active = true
-  const video = ensureVideo(preview)
-  if (restart && video.readyState > 0)
-    video.currentTime = 0
-  if (!document.hidden && !covered && !preview.el.closest('[inert]'))
-    play(video)
-}
-
 function deactivate(preview: Preview): void {
   clearTimeout(preview.timer)
   preview.active = false

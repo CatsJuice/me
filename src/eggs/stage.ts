@@ -55,6 +55,8 @@ export interface LayerGL {
 }
 
 export interface LayerOptions {
+  /** Canvas extent from the left of the viewport, in CSS px. */
+  width?: number
   /** Canvas extent from the top of the viewport, in CSS px. */
   height?: number
   /** 'back' sits behind the page's content (over its background), 'front' over everything. */
@@ -138,57 +140,66 @@ export class Stage {
    * (the page doesn't scroll while an egg plays). Asking twice gives the same pieces.
    */
   pieces(kinds: PieceKind[] = ['card', 'text', 'chrome'], { onScreen = true } = {}): Piece[] {
+    // Measure in batches. Interleaving each tile's styles with the next one's
+    // offsetParent/getBoundingClientRect forces a new style pass per tile.
+    const items = kinds.flatMap(kind => Array.from(document.querySelectorAll<HTMLElement>(KINDS[kind]), el => ({ kind, el })))
+    const visible = items.filter(({ el }) => this.lent.has(el) || el.offsetParent !== null)
+    for (const { el } of visible) {
+      if (!this.lent.has(el) && el.matches(FIT))
+        this.style(el, { width: 'fit-content' })
+    }
+
     const out: Piece[] = []
-    for (const kind of kinds) {
-      for (const el of document.querySelectorAll<HTMLElement>(KINDS[kind])) {
-        const had = this.lent.get(el)
-        if (had) {
-          out.push(had)
-          continue
-        }
-        if (el.offsetParent === null)
-          continue
-        const fit = el.matches(FIT)
-        if (fit)
-          this.style(el, { width: 'fit-content' })
-        const r = el.getBoundingClientRect()
-        if (r.width < 1 || r.height < 1 || (onScreen && (r.bottom < 0 || r.top > this.height || r.right < 0 || r.left > this.width))) {
-          if (fit)
-            this.unstyle(el)
-          continue
-        }
-        this.style(el, {
-          'position': getComputedStyle(el).position === 'static'
-            ? 'relative'
-            : el.style.position,
-          'transition': 'none',
-          'will-change': 'transform',
-          // Set every frame; listed so their values come back.
-          'transform': el.style.transform,
-          'opacity': el.style.opacity,
-          'z-index': el.style.zIndex,
-        })
-        const piece: Piece = {
-          el,
-          kind,
-          home: {
-            x: r.left + r.width / 2,
-            y: r.top + r.height / 2,
-            w: r.width,
-            h: r.height,
-          },
-          x: 0,
-          y: 0,
-          angle: 0,
-          tiltX: 0,
-          tiltY: 0,
-          scale: 1,
-          opacity: 1,
-          z: 1,
-        }
-        this.lent.set(el, piece)
-        out.push(piece)
+    const restore: HTMLElement[] = []
+    const fresh: { el: HTMLElement, position: string }[] = []
+    for (const { kind, el } of visible) {
+      const had = this.lent.get(el)
+      if (had) {
+        out.push(had)
+        continue
       }
+      const r = el.getBoundingClientRect()
+      if (r.width < 1 || r.height < 1 || (onScreen && (r.bottom < 0 || r.top > this.height || r.right < 0 || r.left > this.width))) {
+        if (el.matches(FIT))
+          restore.push(el)
+        continue
+      }
+      const position = getComputedStyle(el).position === 'static'
+        ? 'relative'
+        : el.style.position
+      fresh.push({ el, position })
+      const piece: Piece = {
+        el,
+        kind,
+        home: {
+          x: r.left + r.width / 2,
+          y: r.top + r.height / 2,
+          w: r.width,
+          h: r.height,
+        },
+        x: 0,
+        y: 0,
+        angle: 0,
+        tiltX: 0,
+        tiltY: 0,
+        scale: 1,
+        opacity: 1,
+        z: 1,
+      }
+      this.lent.set(el, piece)
+      out.push(piece)
+    }
+    for (const el of restore)
+      this.unstyle(el)
+    for (const { el, position } of fresh) {
+      this.style(el, {
+        'position': position,
+        'transition': 'none',
+        'will-change': 'transform',
+        'transform': el.style.transform,
+        'opacity': el.style.opacity,
+        'z-index': el.style.zIndex,
+      })
     }
     return out
   }
@@ -220,7 +231,7 @@ export class Stage {
   }
 
   /** Fades elements out until the egg ends. */
-  hide(target: string | Iterable<HTMLElement>, ms = 300): void {
+  hide(target: string | Iterable<HTMLElement>, ms = 200): void {
     const els = typeof target === 'string'
       ? document.querySelectorAll<HTMLElement>(target)
       : target
@@ -228,7 +239,7 @@ export class Stage {
       if (this.lent.has(el))
         continue
       this.disable(el)
-      this.style(el, { transition: `opacity ${ms}ms ease`, opacity: '0' })
+      this.style(el, { transition: `opacity ${ms}ms ease-out`, opacity: '0' })
       this.faded.push(el)
     }
   }
@@ -268,6 +279,31 @@ export class Stage {
   frame(fn: (dt: number, time: number) => void, order = 0): void {
     const tick: Tick = (time, dt) => fn(dt / 1000, time / 1000)
     this.eggTicks.push(addTick(tick, order))
+  }
+
+  /**
+   * Limit expensive scene work to 60 Hz, without slowing the simulation.
+   * Carry fractional frames on e.g. 90 or 144 Hz panels. Return 0 from
+   * rate() to follow the pointer at the display's own cadence.
+   */
+  pacedFrame(fn: (dt: number) => void, rate?: () => number): void {
+    let pending = 0
+    let remainder = 0
+    this.frame((dt) => {
+      pending += dt
+      remainder += dt
+      const fps = rate?.() ?? 60
+      const step = fps
+        ? 1 / fps
+        : 0
+      if (remainder + 0.0005 < step)
+        return
+      remainder = step
+        ? Math.min(step, remainder - step)
+        : 0
+      fn(pending)
+      pending = 0
+    })
   }
 
   /** An event listener, removed when the egg ends. */
@@ -336,7 +372,7 @@ export class Stage {
     this.trauma = 0
     const fade = this.layers.some(el => el.style.opacity !== '0') || this.faded.length > 0
     for (const el of this.layers) {
-      el.style.transition = 'opacity 240ms ease-out'
+      el.style.transition = 'opacity 200ms ease-out'
       el.style.opacity = '0'
     }
     for (const el of this.faded)
@@ -383,8 +419,8 @@ export class Stage {
     }))
     // The ones furthest away set off first, so they all land at about the same time.
     const far = Math.max(1, ...from.map(f => Math.hypot(f.x, f.y)))
-    const delays = from.map(f => 0.1 * (1 - Math.hypot(f.x, f.y) / far))
-    const spring = { response: 0.46, damping: 0.86 }
+    const delays = from.map(f => 0.065 * (1 - Math.hypot(f.x, f.y) / far))
+    const spring = { response: 0.36, damping: 0.88 }
     const duration = springDuration(spring)
     return new Promise((resolve) => {
       let t = 0
@@ -396,7 +432,7 @@ export class Stage {
       }
       off = addTick((_, dt) => {
         t += dt / 1000
-        let settled = !fade || t >= 0.3
+        let settled = !fade || t >= 0.2
         pieces.forEach((p, i) => {
           const local = Math.max(0, t - delays[i]!)
           const k = springAt(spring, local)
@@ -407,9 +443,9 @@ export class Stage {
           p.tiltX = f.tiltX * (1 - k)
           p.tiltY = f.tiltY * (1 - k)
           p.scale = f.scale + (1 - f.scale) * k
-          p.opacity = f.opacity + (1 - f.opacity) * Math.min(1, local * 4)
+          p.opacity = f.opacity + (1 - f.opacity) * Math.min(1, local * 5)
           const moving = f.x || f.y || f.angle || f.tiltX || f.tiltY || f.scale !== 1
-          if (local < (moving ? duration : 0.25))
+          if (local < (moving ? duration : 0.2))
             settled = false
         })
         if (settled)
@@ -480,18 +516,18 @@ export class Stage {
       el.style.translate = shake
   }
 
-  private canvas({ place = 'front', maxDpr = 2, fade = 0, height = this.height }: LayerOptions): { canvas: HTMLCanvasElement, dpr: number } {
+  private canvas({ place = 'front', maxDpr = 2, fade = 0, width = this.width, height = this.height }: LayerOptions): { canvas: HTMLCanvasElement, dpr: number } {
     const dpr = Math.min(devicePixelRatio || 1, this.maxDpr, maxDpr)
     const canvas = document.createElement('canvas')
     canvas.className = 'egg-layer'
-    canvas.width = Math.round(this.width * dpr)
+    canvas.width = Math.max(1, Math.round(width * dpr))
     canvas.height = Math.max(1, Math.round(height * dpr))
-    canvas.style.cssText = `position:fixed;left:0;top:0;width:${this.width}px;height:${height}px;pointer-events:none;z-index:${place === 'back'
+    canvas.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;pointer-events:none;z-index:${place === 'back'
       ? -1
       : 70};`
     if (fade) {
       canvas.style.opacity = '0'
-      canvas.style.transition = `opacity ${fade}ms ease`
+      canvas.style.transition = `opacity ${this.reduced ? 160 : fade}ms ease-out`
       requestAnimationFrame(() => requestAnimationFrame(() => {
         if (!this.ended)
           canvas.style.opacity = '1'

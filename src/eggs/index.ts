@@ -76,7 +76,11 @@ const SCROLL_KEYS = new Set([
  * again, or Esc, puts the page back. While an egg plays the page doesn't scroll and links don't
  * open, so pieces can be grabbed.
  */
-export function setupEggs(button: HTMLButtonElement | null, { lenis, cover }: { lenis: Lenis | null, cover: (on: boolean, tile?: HTMLElement) => void }): void {
+export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focusPreviews }: {
+  lenis: Lenis | null
+  cover: (on: boolean, tile?: HTMLElement) => void
+  focusPreviews: (on: boolean) => void
+}): void {
   if (!button)
     return
   const root = document.documentElement
@@ -94,7 +98,8 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover }: { 
   let again = false
 
   /** The eggs that start from pictures of the cards: those can be taken ahead. */
-  const SNAPSHOTS = new Set(['city', 'magic', 'vacuum'])
+  // Vacuum only needs the next few cards under its head.
+  const SNAPSHOTS = new Set(['city', 'magic'])
 
   const forced = new URLSearchParams(location.search).get('egg')
 
@@ -182,6 +187,10 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover }: { 
           current.disable(main)
         cover(true)
       }
+      else if (!media.coarsePointer.matches || egg.id === 'surf' || egg.id === 'boom' || egg.id === 'vacuum') {
+        focusPreviews(true)
+        current.untilRestored(() => focusPreviews(false))
+      }
       // Some get ready first (snapshots of the page, a scene): the button keeps loading till then.
       const done = await egg.start(current)
       // Put back already (Esc while it was starting): its cleanup is due now.
@@ -238,8 +247,11 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover }: { 
     hint.setAttribute('role', 'status')
     hint.textContent = t(key)
     document.body.append(hint)
-    // Only a reminder at the start: it fades in (CSS, done by 1s), stays 2s, and goes.
     const el = hint
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (hint === el)
+        el.classList.add('is-visible')
+    }))
     setTimeout(() => {
       if (hint === el)
         hideHint()
@@ -251,8 +263,9 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover }: { 
     hint = null
     if (!el)
       return
+    el.classList.remove('is-visible')
     el.classList.add('is-leaving')
-    setTimeout(() => el.remove(), 400)
+    setTimeout(() => el.remove(), 180)
   }
 
   function lockScroll(s: Stage): void {

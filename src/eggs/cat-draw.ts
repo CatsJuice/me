@@ -57,7 +57,8 @@ export interface Coat {
   ink: string
   line: number
   fur: string
-  /** Where the light catches its back, and the shadow under it. */
+  /** Six-digit hex for the coat and its translucent crown highlight. */
+  sheen: string
   /** The far legs, a shade back. */
   far: string
   ear: string
@@ -80,15 +81,16 @@ export interface Coat {
 export const BLACK: Coat = {
   ink: '#5A5662',
   line: 1.1,
-  fur: '#24242A',
+  fur: '#272630',
+  sheen: '#514C5E',
   far: '#17171B',
-  ear: '#3A3038',
+  ear: '#654959',
   tuft: 'rgba(255, 255, 255, 0.16)',
   iris: '#F2D466',
   irisEdge: '#C08A22',
   lid: '#0C0C0F',
   pupil: '#111',
-  nose: '#4A3A42',
+  nose: '#B57480',
   soft: '#8A8590',
   whisker: 'rgba(255, 255, 255, 0.3)',
   crease: 'rgba(0, 0, 0, 0.45)',
@@ -96,7 +98,8 @@ export const BLACK: Coat = {
 export const WHITE: Coat = {
   ink: '#3B3B44',
   line: 1.6,
-  fur: '#FAF9F6',
+  fur: '#F8F6F0',
+  sheen: '#FFFFFF',
   far: '#E2E0DB',
   ear: '#F4B4BC',
   tuft: 'rgba(255, 255, 255, 0.9)',
@@ -117,9 +120,10 @@ const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(
 
 /** Hit tests, tracking and paw targets only need the shoulder or head. */
 function shoulder(L: Look, landing = 0, breath = Math.sin(L.tail * 4.2) * L.sleep): Pt {
+  const heave = L.stride * Math.cos(2 * L.walk) * 0.82 + L.happy * Math.sin(L.tail * 2) * 0.65
   const sh = P(
     13 - L.sit * 4 + L.air * 5 + L.hunt * 4 + L.stretch * 5,
-    -21 + L.crouch * 7 * 1.1 - L.sit * 12 + L.loaf * 9 + L.hunt * 6 + L.stretch * 10 + landing * 4 - breath * 0.9,
+    -21 + L.crouch * 7 * 1.1 - L.sit * 12 + L.loaf * 9 + L.hunt * 6 + L.stretch * 10 + landing * 4 - breath * 0.9 - heave,
   )
   sh.x = lerp(sh.x, 3, L.rear)
   sh.y = lerp(sh.y, -43, L.rear)
@@ -157,7 +161,7 @@ export function rig(L: Look, landing = 0): {
   const down = L.crouch * 7
   const breath = Math.sin(L.tail * 4.2) * L.sleep
   const hip = P(
-    -17 - L.air * 5 + Math.sin(L.tail * 7) * 2.2 * L.wiggle,
+    -17 + L.sit * 4 - L.air * 5 + Math.sin(L.tail * 7) * 2.2 * L.wiggle,
     -19 + down + L.sit * 5 + L.loaf * 6 - L.wiggle * 5 - L.stretch * 6 + landing * 1.5 - breath * 0.45,
   )
   const sh = shoulder(L, landing, breath)
@@ -249,8 +253,10 @@ export function rig(L: Look, landing = 0): {
   const root = P(hip.x - 11 + L.rear * 6, hip.y - 2 + L.rear * 8)
   const low = Math.max(L.sit, L.loaf, L.rear)
   const sway = Math.sin(L.tail) * 6
-  const end = P(lerp(root.x - 10 + sway, hip.x + 30, low), lerp(root.y - 26 + L.air * 16 - landing * 9, -3 + breath, low))
-  const ctrl = P(lerp(root.x - 20, hip.x - 20, low), lerp(root.y - 2, 2, low))
+  // When curled, the tail still peeks round the haunch and flicks past the front paws.
+  const flick = (1 - L.sleep) * (1 + Math.sin(L.tail * 1.3)) * 3
+  const end = P(lerp(root.x - 10 + sway, hip.x + 38, low), lerp(root.y - 26 + L.air * 16 - landing * 9, -3 + breath, low))
+  const ctrl = P(lerp(root.x - 20, hip.x - 32, low), lerp(root.y - 2, 2, low))
   // up on its back legs it's out behind, along the ground, the tip flicking
   end.x = lerp(end.x, hip.x - 32, L.rear)
   end.y = lerp(end.y, -4 + sway * 0.6, L.rear)
@@ -264,9 +270,10 @@ export function rig(L: Look, landing = 0): {
     const hook = t > 0.75
       ? (t - 0.75) * 20 * (1 - low)
       : 0
+    const curl = Math.max(0, t * 3 - 2)
     tail.push(P(
       u * u * root.x + 2 * u * t * ctrl.x + t * t * end.x + hook * Math.tanh(sway),
-      u * u * root.y + 2 * u * t * ctrl.y + t * t * end.y,
+      u * u * root.y + 2 * u * t * ctrl.y + t * t * end.y - curl * curl * flick * low * (1 - L.rear),
     ))
   }
   return {
@@ -358,16 +365,18 @@ export function drawCat(ctx: CanvasRenderingContext2D, L: Look, C: Coat, landing
 
   // ——— the shapes, fattened by e ———
   /** Two circles and the skin stretched between them. */
-  const capsule = (a: Pt, ra: number, b: Pt, rb: number, e: number): void => {
-    ra += e
-    rb += e
+  const addCapsule = (a: Pt, ra: number, b: Pt, rb: number): void => {
     const d = Math.hypot(b.x - a.x, b.y - a.y)
     const th = Math.atan2(b.y - a.y, b.x - a.x)
     const al = Math.acos(Math.max(-1, Math.min(1, (ra - rb) / Math.max(d, 0.001))))
-    ctx.beginPath()
+    ctx.moveTo(a.x + Math.cos(th + al) * ra, a.y + Math.sin(th + al) * ra)
     ctx.arc(a.x, a.y, ra, th + al, th - al + Math.PI * 2)
     ctx.arc(b.x, b.y, rb, th - al, th + al)
     ctx.closePath()
+  }
+  const capsule = (a: Pt, ra: number, b: Pt, rb: number, e: number): void => {
+    ctx.beginPath()
+    addCapsule(a, ra + e, b, rb + e)
     ctx.fill()
   }
   const leg = (root: Pt, f: Pt, e: number, thick: number): void => {
@@ -376,144 +385,148 @@ export function drawCat(ctx: CanvasRenderingContext2D, L: Look, C: Coat, landing
     capsule(P(root.x, root.y + 4), thick, P(f.x + 1, f.y - 3.4), 3.6, e)
   }
   const tailShape = (e: number): void => {
-    tail.forEach((p, i) => {
-      const q = tail[i - 1]
-      if (!q)
-        return
-      ctx.lineWidth = (lerp(4.6, 3.4, i / tail.length) + e) * 2
+    // Two connected, tapered sections, in place of a path and stroke per segment.
+    for (const start of [0, 5]) {
+      const a = tail[start]!
+      ctx.lineWidth = (start ? 7.3 : 8.7) + e * 2
       ctx.beginPath()
-      ctx.moveTo(q.x, q.y)
-      ctx.lineTo(p.x, p.y)
+      ctx.moveTo(a.x, a.y)
+      for (let i = start + 1; i <= start + 5; i++)
+        ctx.lineTo(tail[i]!.x, tail[i]!.y)
       ctx.stroke()
-    })
+    }
   }
+  // Flatten the ears when petted. The ear facing a moving target turns towards it.
+  const earAngle = (side: number): number => side * (0.12 + 0.19 * L.happy + 0.08 * L.sleep - 0.09 * L.hunt)
+    + L.lookX * (side > 0
+      ? 0.07
+      : 0.1) * (1 - L.sleep)
   const earX = (side: number): number => side * 8.5 - (1 - L.front) * 3 + (side > 0
     ? 0
     : 1)
-  const ear = (side: number, e: number): void => {
-    const ex = earX(side)
+  // Build the whole silhouette before painting. Local transforms pose the ears and
+  // cheeks, but the light stays in the same space from forehead to shoulder.
+  const body = (e: number): void => {
+    ctx.beginPath()
+    // Arch the back from the rump into the nape as the shoulders rise.
+    const rump = 13 + L.loaf * 2
+    const chest = 11 + L.sit
+    ctx.moveTo(hip.x - rump, hip.y)
+    ctx.bezierCurveTo(
+      hip.x - rump,
+      hip.y - 18 - L.sit * 5,
+      sh.x - 10 - L.sit * 2,
+      sh.y - chest + L.sit * 8,
+      sh.x,
+      sh.y - chest,
+    )
+    const belly = Math.atan2(sh.y - hip.y, sh.x - hip.x) + Math.PI / 2
+    ctx.arc(sh.x, sh.y, chest, -Math.PI / 2, belly)
+    ctx.arc(hip.x, hip.y, rump, belly, Math.PI)
+    ctx.closePath()
+    addCapsule(sh, 10.5 + L.sit, head, 10)
+    const oval = (x: number, y: number, rx: number, ry: number): void => {
+      ctx.moveTo(x + rx, y)
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+    }
+    oval((hip.x + sh.x) / 2, (hip.y + sh.y) / 2 + 4, 12 + L.loaf * 3 - L.rear * 3, 9)
+    if (L.sit > 0.05) {
+      const k = Math.min(1, L.sit * 1.4)
+      oval(hip.x + 7, hip.y + 3, 16 * k, 12 * k)
+    }
+
+    // Curve the bib back into the front leg as the chest comes down.
+    const bib = clamp((-sh.y - 12) / 9, 0, 1) * (1 - L.air)
     ctx.save()
-    ctx.translate(head.x, head.y)
-    ctx.rotate(tilt + side * 0.12)
-    ctx.lineWidth = 5 + e * 2
-    ctx.beginPath()
-    ctx.moveTo(ex - 6, -6)
-    ctx.lineTo(ex + side * 1.5, -19)
-    ctx.lineTo(ex + 6, -6)
+    ctx.translate(sh.x, sh.y)
+    ctx.moveTo(8, -6)
+    ctx.quadraticCurveTo(11 + 6 * bib, 2, 7 + 5 * bib, 10)
+    ctx.lineTo(7 + 2 * bib, 8)
+    ctx.quadraticCurveTo(8 + 3 * bib, 10, 4, 10 + 5 * bib)
     ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
     ctx.restore()
-  }
-  /** A tuft of fur: a little zigzag, out from the edge. */
-  const tuft = (pts: Pt[], e: number): void => {
-    ctx.lineWidth = 1.4 + e * 2
-    ctx.beginPath()
-    pts.forEach((p, i) => i
-      ? ctx.lineTo(p.x, p.y)
-      : ctx.moveTo(p.x, p.y))
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-  }
-  const skull = (e: number): void => {
+
     ctx.save()
     ctx.translate(head.x, head.y)
     ctx.rotate(tilt)
-    ctx.beginPath()
-    ctx.ellipse(0, 0.5, 16 + e, 13.5 + e, 0, 0, Math.PI * 2)
-    ctx.fill()
-    // the ruff at its cheeks: the back one, and the front one as it turns to you
-    for (const [side, k] of [
-      [-1, 1],
-      [1, L.front],
-    ] as const) {
-      if (k < 0.2)
-        continue
-      const x = (v: number): number => side * v * k + (1 - k) * side * 13
-      tuft([
-        P(x(13), 2),
-        P(x(18), 5.5),
-        P(x(15.5), 6.5),
-        P(x(17.5), 10),
-        P(x(12), 10),
-      ], e)
+    // Let the far cheek follow the turn of the jaw.
+    const cheek = L.front
+    ctx.moveTo(0, -13)
+    ctx.bezierCurveTo(10, -13, 16, -8, 16, 1)
+    ctx.quadraticCurveTo(16, 4, 15 + 2 * cheek, 6)
+    ctx.lineTo(15 - cheek, 5.5)
+    ctx.quadraticCurveTo(14 + cheek, 8, 10 + 3 * cheek, 10.5)
+    ctx.lineTo(10, 10)
+    ctx.quadraticCurveTo(0, 17, -10, 10)
+    ctx.lineTo(-13, 10.5)
+    ctx.quadraticCurveTo(-15, 8, -14, 5.5)
+    ctx.lineTo(-17, 6)
+    ctx.quadraticCurveTo(-16, 4, -16, 1)
+    ctx.bezierCurveTo(-16, -8, -10, -13, 0, -13)
+    ctx.closePath()
+    for (const side of [-1, 1]) {
+      const ex = earX(side)
+      const tip = ex + side * 1.5
+      ctx.save()
+      ctx.rotate(earAngle(side))
+      ctx.moveTo(ex - 6, -3)
+      ctx.quadraticCurveTo(ex - 8.5, -10, tip - 2, -20)
+      ctx.quadraticCurveTo(tip, -23, tip + 2, -20)
+      ctx.quadraticCurveTo(ex + 8.5, -10, ex + 6, -3)
+      ctx.closePath()
+      ctx.restore()
     }
     ctx.restore()
-  }
-  /** The body's shapes, added to the current path. */
-  const bodyPath = (e: number): void => {
-    const add = (a: Pt, ra: number, b: Pt, rb: number): void => {
-      ra += e
-      rb += e
-      const d = Math.hypot(b.x - a.x, b.y - a.y)
-      const th = Math.atan2(b.y - a.y, b.x - a.x)
-      const al = Math.acos(Math.max(-1, Math.min(1, (ra - rb) / Math.max(d, 0.001))))
-      ctx.moveTo(a.x + Math.cos(th + al) * ra, a.y + Math.sin(th + al) * ra)
-      ctx.arc(a.x, a.y, ra, th + al, th - al + Math.PI * 2)
-      ctx.arc(b.x, b.y, rb, th - al, th + al)
-      ctx.closePath()
-    }
-    const oval = (c: Pt, rx: number, ry: number): void => {
-      ctx.moveTo(c.x + rx + e, c.y)
-      ctx.ellipse(c.x, c.y, rx + e, ry + e, 0, 0, Math.PI * 2)
-    }
-    add(hip, 13 + L.loaf * 2, sh, 11 + L.sit)
-    // the belly, hanging a touch, and the haunch when it sits
-    oval(P((hip.x + sh.x) / 2, (hip.y + sh.y) / 2 + 4), 12 + L.loaf * 3, 9)
-    if (L.sit > 0.05) {
-      const k = Math.min(1, L.sit * 1.4)
-      oval(P(hip.x + 4, hip.y + 3), 14 * k, 13 * k)
-    }
-  }
-  const body = (e: number): void => {
-    ctx.beginPath()
-    bodyPath(e)
     ctx.fill()
-    // a bit of fluff at its chest
-    const k = (1 - L.loaf) * (1 - L.air) * (1 - L.stretch)
-    if (k > 0.3) {
-      tuft([
-        P(sh.x + 9, sh.y + 2),
-        P(sh.x + 13.5, sh.y + 6),
-        P(sh.x + 11, sh.y + 7.5),
-        P(sh.x + 13, sh.y + 11),
-        P(sh.x + 8.5, sh.y + 12),
-      ], e)
+    if (e) {
+      ctx.lineWidth = 2 * e
+      ctx.stroke()
+    }
+    else {
+      // Fade the brow light out across the neck with no cut at the chin.
+      const light = ctx.createRadialGradient(head.x - 3, head.y - 5, 1, head.x, head.y, 16)
+      light.addColorStop(0, `${C.sheen}a0`)
+      light.addColorStop(1, `${C.sheen}00`)
+      ctx.fillStyle = light
+      ctx.fill()
     }
   }
   // the outline, everything fattened; then the fur, back to front
-  const pass = (e: number, far: string, fur: string): void => {
+  const pass = (e: number, far: string, fur: string | CanvasGradient): void => {
     ctx.fillStyle = ctx.strokeStyle = far
     leg(hip, feet.farBack, e, 5.5)
     leg(sh, feet.farFront, e, 4.8)
     ctx.fillStyle = ctx.strokeStyle = fur
     tailShape(e)
-    body(e)
     leg(hip, feet.nearBack, e, 6)
     if (elbow && L.loaf < 0.9) {
       // bent at the elbow, up to its face
       capsule(P(sh.x, sh.y + 4), 5, elbow, 4, e)
-      capsule(elbow, 4, P(feet.nearFront.x + 1, feet.nearFront.y - 3.4), 3.6, e)
+      capsule(elbow, 4, P(feet.nearFront.x + 1, feet.nearFront.y - 3.4), 3.7, e)
     }
     else {
       leg(sh, feet.nearFront, e, 5)
     }
-    ear(-1, e)
-    ear(1, e)
-    skull(e)
-    // the washing forearm is part of the outline too, so it only shows where it's out past the head
-    if (elbow && L.groom > 0.3 && L.loaf < 0.9)
-      capsule(elbow, 3.9, P(feet.nearFront.x + 1, feet.nearFront.y - 3.4), 3.7, e)
+    body(e)
   }
   pass(C.line, C.ink, C.ink)
-  pass(0, C.far, C.fur)
+  // Follow the slope of the back when sitting, standing up or stretching out.
+  const dx = head.x - hip.x
+  const dy = head.y - hip.y
+  const length = Math.hypot(dx, dy)
+  const nx = -dy / length
+  const ny = dx / length
+  const coat = ctx.createLinearGradient(hip.x - nx * 16, hip.y - ny * 16, hip.x + nx * 18, hip.y + ny * 18)
+  coat.addColorStop(0, C.sheen)
+  coat.addColorStop(0.46, C.fur)
+  coat.addColorStop(1, C.far)
+  pass(0, C.far, coat)
 
   // ——— the little things ———
   ctx.strokeStyle = C.crease
   ctx.lineWidth = 0.7
   // toes on the paws that are down
-  if (L.loaf < 0.9) {
+  if (L.loaf < 0.9 && L.sit < 0.9) {
     for (const f of [
       feet.nearBack,
       ...(elbow
@@ -536,8 +549,16 @@ export function drawCat(ctx: CanvasRenderingContext2D, L: Look, C: Coat, landing
     ctx.globalAlpha = (L.sit - 0.5) * 2
     ctx.lineWidth = 0.9
     ctx.beginPath()
-    ctx.arc(hip.x + 4, hip.y + 3, 10.5, -2.4, -0.35)
+    ctx.arc(hip.x + 5, hip.y + 3, 10.5, -2.4, 0.17)
     ctx.stroke()
+    // Reveal the crease only once the tail has settled below the knee.
+    if (L.sit > 0.85) {
+      ctx.globalAlpha = clamp((L.sit - 0.85) / 0.15, 0, 1)
+      ctx.beginPath()
+      ctx.moveTo(tail[4]!.x, tail[4]!.y - 3.5)
+      ctx.bezierCurveTo(tail[6]!.x, tail[6]!.y - 3, tail[8]!.x, tail[8]!.y - 3, tail[9]!.x, tail[9]!.y - 3.4)
+      ctx.stroke()
+    }
     ctx.globalAlpha = 1
   }
 
@@ -548,7 +569,7 @@ export function drawCat(ctx: CanvasRenderingContext2D, L: Look, C: Coat, landing
   for (const side of [-1, 1]) {
     const ex = earX(side)
     ctx.save()
-    ctx.rotate(side * 0.12)
+    ctx.rotate(earAngle(side))
     ctx.fillStyle = C.ear
     ctx.beginPath()
     ctx.moveTo(ex - 3, -8)
@@ -672,24 +693,22 @@ export function drawCat(ctx: CanvasRenderingContext2D, L: Look, C: Coat, landing
   }
   ctx.strokeStyle = C.whisker
   ctx.lineWidth = 0.6
+  ctx.beginPath()
   for (const side of [-1, 1]) {
     for (const [y0, y1, len] of [
       [5, 2.5, 21],
       [6, 6, 22],
       [7, 9.5, 19.5],
     ] as const) {
-      ctx.beginPath()
       ctx.moveTo(fs + side * 9, y0)
-      ctx.quadraticCurveTo(fs + side * (len - 5), y0 - 0.6, fs + side * len, y1)
-      ctx.stroke()
+      ctx.quadraticCurveTo(fs + side * (len - 5), y0 - 0.6, fs + side * len, y1 + 2 * L.sleep - 1.7 * L.hunt)
     }
-    ctx.beginPath()
     ctx.moveTo(fs + side * 5, -4.5)
     ctx.quadraticCurveTo(fs + side * 7.5, -8, fs + side * 11.5, -9.5)
     ctx.moveTo(fs + side * 7, -4)
     ctx.quadraticCurveTo(fs + side * 10, -6.5, fs + side * 13.5, -7)
-    ctx.stroke()
   }
+  ctx.stroke()
   ctx.restore()
 
   if (elbow && L.groom > 0.3 && L.loaf < 0.9) {

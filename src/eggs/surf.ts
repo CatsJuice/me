@@ -8,7 +8,7 @@ import { Program } from '../gl/program'
 import { drawBeach, drawCrab, drawFlames, drawGull, drawUmbrella, duneToe, random, shakeUmbrella } from './beach'
 import { arrive, drawBall, drawPerson, greet, kick, moveBall, movePeople, personAt, Prints } from './life'
 import { nightfall, nightMask } from './paint'
-import { dress, raftSize } from './raft'
+import { dress, measureRaft } from './raft'
 import WASH from './surf-wash.frag'
 import FRAG from './surf-water.frag'
 
@@ -64,6 +64,8 @@ class Sea {
   readonly reach: number
   readonly columns: number
   readonly profile: Float32Array
+  private readonly phases: Float64Array
+  private readonly cycle = new Float64Array(TUNE.waves)
 
   constructor(readonly W: number, readonly H: number) {
     this.far = (H - H * TUNE.shore) * TUNE.reach
@@ -71,6 +73,14 @@ class Sea {
     this.reach = Math.min(TUNE.runup, H * 0.085)
     this.columns = Math.min(2048, Math.ceil(W / 3) + 1)
     this.profile = new Float32Array(this.columns * (TUNE.waves + 1) * 4)
+    // Shore shape and arrival offsets are fixed until resize.
+    this.phases = new Float64Array(this.columns * TUNE.waves)
+    for (let j = 0; j < this.columns; j++) {
+      const x = j * W / (this.columns - 1)
+      this.profile[j * 4] = this.base(x)
+      for (let i = 0; i < TUNE.waves; i++)
+        this.phases[j * TUNE.waves + i] = this.offset(i, x)
+    }
   }
 
   /** Sets arrive at slightly different intervals, without reversing the current. */
@@ -78,12 +88,16 @@ class Sea {
     return t + 0.46 * Math.sin(t * 0.69) + 0.22 * Math.sin(t * 1.21 + 1.7)
   }
 
-  private phase(i: number, x: number, t: number): number {
+  private offset(i: number, x: number): number {
     const heading = 1.45 * Math.cos(i * 1.62)
     const lag = heading * ((x - this.W * 0.5) / Math.max(this.W, 920))
       + 0.24 * Math.sin(x * 0.009 + i * 2.1) + 0.11 * Math.sin(x * 0.024 - i * 1.6)
       + 0.044 * Math.sin(x * 0.057 + i * 1.4)
-    return (this.clock(t) - lag) / TUNE.period + i / TUNE.waves
+    return i / TUNE.waves - lag / TUNE.period
+  }
+
+  private phase(i: number, x: number, t: number): number {
+    return this.clock(t) / TUNE.period + this.offset(i, x)
   }
 
   base(x: number): number {
@@ -92,7 +106,10 @@ class Sea {
 
   /** Wave `i`: how far it has come (0 → 1 on arrival), how far out its crest is, how hard it breaks. */
   front(i: number, x: number, t: number): { k: number, d: number, brk: number, amp: number } {
-    const ph = this.phase(i, x, t)
+    return this.crest(i, x, this.phase(i, x, t))
+  }
+
+  private crest(i: number, x: number, ph: number) {
     const cyc = Math.floor(ph)
     const k = fract(ph) / TUNE.travel
     const bend = 16 * Math.sin(x * 0.0045 + i * 2.1 + cyc * 1.7) + 9 * Math.sin(x * 0.012 + cyc * 0.9 + i)
@@ -111,16 +128,19 @@ class Sea {
   sample(t: number, dt: number): void {
     const { columns, profile } = this
     const dx = this.W / (columns - 1)
+    const offset = this.clock(t) / TUNE.period
     for (let j = 0; j < columns; j++) {
       const x = j * dx
       const at = j * 4
-      const base = this.base(x)
-      const run = this.runup(x, t)
-      const speed = profile[at] && dt > 0
+      const base = profile[at]!
+      for (let i = 0; i < TUNE.waves; i++)
+        this.cycle[i] = offset + this.phases[j * TUNE.waves + i]!
+      const run = this.runup(x, t, this.cycle)
+      const speed = t > dt && dt > 0
         ? (run - profile[at + 1]!) / dt
         : 0
       for (let i = 0; i < TUNE.waves; i++) {
-        const f = this.front(i, x, t)
+        const f = this.crest(i, x, this.cycle[i]!)
         const a = (f.k - 1) * TUNE.travel / (1 - TUNE.travel)
         const idx = at + (i + 1) * columns * 4
         profile[idx] = base + (a < 0
@@ -136,7 +156,6 @@ class Sea {
         if (j === 1)
           profile[idx - 1] = slope
       }
-      profile[at] = base
       profile[at + 1] = run
       profile[at + 2] = clamp(speed, -120, 120)
     }
@@ -155,10 +174,12 @@ class Sea {
   }
 
   /** How far up the sand the water is, px above the resting shoreline. */
-  runup(x: number, t: number): number {
+  runup(x: number, t: number, phases?: Float64Array): number {
     let r = 0
     for (let i = 0; i < TUNE.waves; i++) {
-      const ph = this.phase(i, x, t)
+      const ph = phases
+        ? phases[i]!
+        : this.phase(i, x, t)
       const f = fract(ph)
       if (f < TUNE.travel)
         continue
@@ -174,18 +195,22 @@ class Sea {
     return r
   }
 
-  /** Water height at a point (crests ~1). */
-  height(x: number, y: number, t: number): number {
-    const s = y - this.base(x)
+  /** Interpolate the same ~3 px profile as the water shader. */
+  height(x: number, y: number): number {
+    const { profile, columns } = this
+    const col = clamp(x / this.W, 0, 1) * (columns - 1)
+    const j = Math.min(columns - 2, Math.floor(col))
+    const f = col - j
     let h = 0
-    for (let i = 0; i < TUNE.waves; i++) {
-      const f = this.front(i, x, t)
-      if (f.k > 1)
+    for (let i = 1; i <= TUNE.waves; i++) {
+      const at = (i * columns + j) * 4
+      const amp = profile[at + 1]! * (1 - f) + profile[at + 5]! * f
+      if (!amp)
         continue
-      const z = s - f.d
-      h += f.amp * (z < 0
-        ? Math.exp(-(z * z) / (22 * 22))
-        : Math.exp(-(z * z) / (60 * 60)))
+      const z = y - profile[at]! * (1 - f) - profile[at + 4]! * f
+      h += amp * Math.exp(-z * z / (z < 0
+        ? 22 * 22
+        : 60 * 60))
     }
     return h
   }
@@ -238,9 +263,21 @@ void main() {
   float r = vStyle.x, strength = vStyle.y, lift = vStyle.z;
   // Negative corner radius denotes a ripple, its magnitude being the wave front radius.
   if (r < 0.) {
-    float d = length(vLocal) + r + .86 * sin(vLocal.x * .13) * sin(vLocal.y * .17);
-    float h = sin(d * .49) * exp(-.014 * d * d) * .86 * strength;
-    o = vec4(0., 0., max(h, 0.), max(-h, 0.));
+    // Join samples along a swipe with a soft wake. A tap has zero length.
+    float span = vHalf.x - vHalf.y;
+    vec2 offset = vec2(max(abs(vLocal.x) - span, 0.), vLocal.y);
+    float d = length(offset) + r + .86 * sin(vLocal.x * .13) * sin(vLocal.y * .17);
+    float wave = span > 0. ? .15 * strength : strength;
+    float h = sin(d * .56) * exp(-.012 * d * d) * wave;
+    float flecks = wave * exp(-.12 * d * d);
+    // At night the sum of B and A carries light left inside a widening
+    // ripple. Their difference still describes the height of the wave.
+    float glow = 0.;
+    if (lift > 0.) {
+      float width = 10. - r * .44;
+      glow = .54 * strength * (1. - abs(h)) * exp(-dot(offset, offset) / (width * width));
+    }
+    o = vec4(0., flecks, max(h, 0.) + glow, max(-h, 0.) + glow);
     return;
   }
   float shade = 1. - smoothstep(-12., 18. + max(lift, 0.) * 10., box(vLocal - vOffset, r));
@@ -253,6 +290,8 @@ void main() {
 interface Ripple {
   x: number
   y: number
+  half: number
+  angle: number
   age: number
   power: number
 }
@@ -339,13 +378,25 @@ function waterMaps(gl: WebGL2RenderingContext, sea: Sea, { water, local, wash }:
 
   const ripples: Ripple[] = []
   return {
-    disturb(x: number, y: number, power: number): void {
+    disturb(x: number, y: number, power: number, from?: { x: number, y: number }): void {
       if (ripples.length >= MAX_RIPPLES)
         ripples.shift()
-      ripples.push({ x, y, power, age: 0 })
+      const dx = from
+        ? (x - from.x) / 2
+        : 0
+      const dy = from
+        ? (y - from.y) / 2
+        : 0
+      ripples.push({
+        x: x - dx,
+        y: y - dy,
+        half: Math.hypot(dx, dy),
+        angle: Math.atan2(dy, dx),
+        power,
+        age: 0,
+      })
     },
-    render(boards: Board[], held: Board | undefined, time: number, dt: number): void {
-      sea.sample(time, dt)
+    render(boards: Board[], held: Board | undefined, time: number, dt: number, night: boolean): void {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sea.columns, TUNE.waves + 1, gl.RGBA, gl.FLOAT, sea.profile)
       let n = 0
       for (const b of boards) {
@@ -376,12 +427,12 @@ function waterMaps(gl: WebGL2RenderingContext, sea: Sea, { water, local, wash }:
         const radius = 4 + (38 + 42 * r.power) * r.age
         data[n++] = r.x
         data[n++] = r.y
+        data[n++] = radius + 16 + r.half
         data[n++] = radius + 16
-        data[n++] = radius + 16
-        data[n++] = 0
+        data[n++] = r.angle
         data[n++] = -radius
         data[n++] = r.power * (1 - smooth(r.age / 1.3))
-        data[n++] = 0
+        data[n++] = night ? 1 : 0
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, mask.fbo)
       gl.viewport(0, 0, width, height)
@@ -600,12 +651,9 @@ const surf: Egg = {
       fade: 600,
       maxDpr: Math.min(1.25, stage.maxDpr),
     })
-    // Over everything, boards included: the gulls in the air.
-    const sky = stage.layer2d({
-      place: 'front',
-      maxDpr: Math.min(1.25, stage.maxDpr),
-    })
-    let skyDirty = false
+    // The same foreground takes the gulls and spray after the boards.
+    let lip = foamStrip(night)
+    const spray: Drop[] = []
     const crabs: Crab[] = []
     const gulls: Gull[] = []
     for (let i = 0, n = 2 + Math.round(W / 700); i < n; i++) {
@@ -648,7 +696,7 @@ const surf: Egg = {
     // Shrink the boards so they fit on the water with room to drift.
     const seaTop = H * TUNE.shore + 50
     const seaArea = W * (H - seaTop)
-    const sizes = pieces.map(raftSize)
+    const sizes = pieces.map(measureRaft)
     const area = sizes.reduce((sum, p) => sum + (p.w + TUNE.rim * 2) * (p.h + TUNE.rim * 2), 0)
     const scale = Math.min(0.85, Math.max(0.38, Math.sqrt(TUNE.fill * seaArea / Math.max(area, 1))))
     const spots = scatter(pieces.length, 30, seaTop + 30, W - 30, H - 20)
@@ -692,7 +740,7 @@ const surf: Egg = {
     for (const [i, b] of boards.entries()) {
       if (sizes[i]!.icon)
         icons.push(b)
-      b.dress = dress(stage, b.piece, b.scale, night, b.delay, TUNE.pole)
+      b.dress = dress(stage, sizes[i]!, b.scale, night, b.delay, TUNE.pole)
       if (reduced) {
         b.age = 1.8
         b.x = b.ax
@@ -704,6 +752,7 @@ const surf: Egg = {
     // it is (same seed, same layout), the ball and umbrellas mid-motion carried over.
     stage.theme((dark) => {
       night = dark
+      lip = foamStrip(night)
       const old = beach
       props.ctx.clearRect(0, 0, W, H)
       beach = drawBeach(props.ctx, null, beachArea, random(seed), night, props.dpr)
@@ -731,16 +780,46 @@ const surf: Egg = {
     })
 
     // Grabbing. Start a wake behind the trailing edge, at a bounded rate even on fast pointers.
+    function splash(x: number, y: number, power: number, from?: { x: number, y: number }): void {
+      maps.disturb(x, y, power, from)
+      if (reduced)
+        return
+      const count = Math.min(42 - spray.length, Math.round(14 * power))
+      for (let i = 0; i < count; i++) {
+        const angle = i * 2.4 + Math.random() * 0.6
+        const reach = (20 + Math.random() * 45) * power
+        spray.push({
+          x,
+          y,
+          dx: Math.cos(angle) * reach,
+          dy: Math.sin(angle) * reach * 0.78,
+          life: 0.18 + Math.random() * 0.3 * power,
+          age: 0,
+          radius: 0.8 + Math.random() * 1.4,
+        })
+      }
+    }
     let lastWake = -1
+    let wakeStart: { x: number, y: number } | undefined
     function disturbRaft(b: Board, vx: number, vy: number, power: number): void {
       const angle = Math.atan2(vy, vx) - b.turn
       const dx = Math.cos(angle) * b.hw
       const dy = Math.sin(angle) * b.hh
       const x = b.x - dx * Math.cos(b.turn) + dy * Math.sin(b.turn)
       const y = b.y - dx * Math.sin(b.turn) - dy * Math.cos(b.turn)
-      if (y >= ground.edge(x) - 3)
-        maps.disturb(x, y, power)
+      if (y >= ground.edge(x) - 3) {
+        const trail = night && !reduced && time - lastWake < 0.2
+        splash(x, y, power, trail ? wakeStart : undefined)
+        wakeStart = night
+          ? { x, y }
+          : undefined
+      }
+      else {
+        wakeStart = undefined
+      }
+      lastWake = time
     }
+    let stroke: { id: number, x: number, y: number, at: number } | null = null
     let held: { board: Board, dx: number, dy: number, id: number, vx: number, vy: number, lx: number, ly: number, lt: number } | null = null
     stage.on(window, 'pointerdown', (e) => {
       if (e.button !== 0 || held || (e.target instanceof Element && e.target.closest('.bar')))
@@ -771,12 +850,15 @@ const surf: Egg = {
           sfx.flap()
         }
         else if (y > ground.edge(x)) {
-          maps.disturb(x, y, 0.72)
+          if (night && !reduced && e.isPrimary)
+            stroke = { id: e.pointerId, x, y, at: time }
+          splash(x, y, 0.84)
           sfx.plop(0.38)
         }
         return
       }
       e.preventDefault()
+      wakeStart = undefined
       // lifted dripping out of the water
       if (!board.beached)
         sfx.splash(0.25)
@@ -797,6 +879,19 @@ const surf: Egg = {
       board.piece.z = boards.length + 2
     }, { capture: true, passive: false })
     stage.on(window, 'pointermove', (e) => {
+      // Drawing in open water agitates plankton without replaying the splash sound.
+      if (stroke?.id === e.pointerId && !e.buttons)
+        stroke = null
+      if (stroke && e.pointerId === stroke.id && night && !held && time - stroke.at >= 0.04) {
+        const x = e.clientX
+        const y = e.clientY
+        if (Math.hypot(x - stroke.x, y - stroke.y) > 8 && y > ground.edge(x)) {
+          maps.disturb(x, y, 0.55, stroke)
+          stroke.x = x
+          stroke.y = y
+          stroke.at = time
+        }
+      }
       if (!held || e.pointerId !== held.id)
         return
       const dt = Math.max(1, e.timeStamp - held.lt) / 1000
@@ -808,12 +903,12 @@ const surf: Egg = {
       held.board.x = e.clientX + held.dx
       held.board.y = e.clientY + held.dy
       const speed = Math.hypot(held.vx, held.vy)
-      if (!reduced && speed > 85 && time - lastWake > 0.085) {
-        lastWake = time
+      if (!reduced && speed > 85 && time - lastWake > 0.085)
         disturbRaft(held.board, held.vx, held.vy, Math.min(0.48, speed / 1200))
-      }
     })
     const release = (e?: PointerEvent): void => {
+      if (!e || e.pointerId === stroke?.id)
+        stroke = null
       if (!held || (e && e.pointerId !== held.id))
         return
       const b = held.board
@@ -935,9 +1030,9 @@ const surf: Egg = {
         const afloat = b.beached || isHeld
           ? 0
           : reduced ? 0.12 : 1
-        const h = afloat && sea.height(b.x, b.y, time) * afloat
-        const gx = afloat && (sea.height(b.x + 20, b.y, time) - sea.height(b.x - 20, b.y, time)) / 40
-        const gy = afloat && (sea.height(b.x, b.y + 20, time) - sea.height(b.x, b.y - 20, time)) / 40
+        const h = afloat && sea.height(b.x, b.y) * afloat
+        const gx = afloat && (sea.height(b.x + 20, b.y) - sea.height(b.x - 20, b.y)) / 40
+        const gy = afloat && (sea.height(b.x, b.y + 20) - sea.height(b.x, b.y - 20)) / 40
         const bob = Math.sin(time * 1.7 + b.ax * 0.05) * 0.04 * afloat
         b.lift += (h - b.lift) * Math.min(1, step * 6)
         // World tilt into the board's own (turned) frame.
@@ -1039,7 +1134,8 @@ const surf: Egg = {
       }
     }
 
-    stage.frame((dt) => {
+    stage.pacedFrame((dt) => {
+      sea.sample(time + dt, dt)
       // Water and objects keep a single clock. Only the physics needs smaller steps at low FPS.
       const steps = Math.max(1, Math.ceil(dt * 30))
       for (let i = 0; i < steps; i++)
@@ -1047,7 +1143,7 @@ const surf: Egg = {
       prints.frame(dt, ground.edge, ground.shore)
 
       // Low to high: crabs, people, the ball, umbrellas over them, gulls on the sand over all; the
-      // gulls in the air go over the boards too, on a layer of their own.
+      // gulls in the air go over the boards and the spray.
       const cx = critters.ctx
       cx.clearRect(0, 0, W, H)
       for (const c of crabs) {
@@ -1066,18 +1162,19 @@ const surf: Egg = {
         drawUmbrella(cx, u, dt)
       if (beach.ball && beach.ball.z >= 30)
         drawBall(cx, beach.ball, night)
-      const sx = sky.ctx
-      if (skyDirty)
-        sx.clearRect(0, 0, W, H)
-      skyDirty = false
+      const sx = lap.ctx
+      sx.clearRect(0, 0, W, H)
+      drawLapping(sx, boards, held?.board, time, lip)
+      if (spray.length)
+        drawSpray(sx, spray, dt, night)
       for (const g of gulls) {
         // Up off the sand it's above the boards.
         const ctx = g.height > 2 || g.flying > 0.5
           ? sx
           : cx
-        if (ctx === sx)
-          skyDirty = true
         ctx.save()
+        if (ctx === sx && night)
+          ctx.globalAlpha = 0.54
         ctx.translate(g.x, g.y - g.height * 0.15)
         ctx.rotate(g.heading + Math.PI / 2)
         // Higher is nearer: a little bigger.
@@ -1087,14 +1184,10 @@ const surf: Egg = {
       if (mask) {
         // Only the beach needs it: below the sand there's nothing on these layers but passing gulls.
         nightfall(cx, W, H, mask, beachHeight)
-        if (skyDirty)
-          nightfall(sx, W, H, mask)
         beach.glow(cx, time)
       }
       if (beach.fire && night)
         uLight[3] = drawFlames(cx, beach.fire.x, beach.fire.y, beach.fire.r, time)
-
-      drawLapping(lap.ctx, boards, held?.board, time, W, H, night)
 
       // React only to sustained stalls, with hysteresis before raising the resolution again.
       if (time > 2) {
@@ -1115,13 +1208,16 @@ const surf: Egg = {
           pressure = 0
         }
       }
-      maps.render(boards, held?.board, time, dt)
+      maps.render(boards, held?.board, time, dt, night)
 
       gl.viewport(0, 0, canvas.width, canvas.height)
       water.use()
       water.set('uDpr', dpr)
       water.set('uTime', time)
-      water.set('uNight', night ? 1 : 0)
+      // Reduced motion retains the soft shoreline without pulsing pinpoints.
+      water.set('uNight', night
+        ? (reduced ? 0.52 : 1)
+        : 0)
       if (night)
         water.set('uLight', uLight)
       water.set('uLights', night
@@ -1129,7 +1225,7 @@ const surf: Egg = {
         : 0)
       gl.bindVertexArray(vao)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-    })
+    }, () => held ? 0 : 60)
 
     return (instant) => {
       maps.dispose()
@@ -1224,18 +1320,31 @@ function moveCrabs(crabs: Crab[], sea: Sea, time: number, dt: number, pointer: {
   }
 }
 
-/**
- * Each floating board sits in the water: its edges are lapped over, more on the side it tips
- * down to, and a fringe of bubbles clings round it, jostling.
- */
-function drawLapping(ctx: CanvasRenderingContext2D, boards: Board[], held: Board | undefined, t: number, W: number, H: number, night: boolean): void {
-  ctx.clearRect(0, 0, W, H)
-  const water = night
-    ? [22, 44, 76]
-    : [38, 132, 140]
-  const foam = night
-    ? 'rgba(190, 200, 230, '
-    : 'rgba(255, 255, 255, '
+/** Bake the meniscus and broken lines of froth once, at 2 px per CSS px. */
+function foamStrip(night: boolean): HTMLCanvasElement {
+  const strip = document.createElement('canvas')
+  strip.width = 768
+  strip.height = 24
+  const ctx = strip.getContext('2d')!
+  const rng = random(862)
+  const wash = ctx.createLinearGradient(0, 10, 0, 24)
+  wash.addColorStop(0, night ? '#122a47d0' : '#1d788ac4')
+  wash.addColorStop(1, night ? '#122a4700' : '#1d788a00')
+  ctx.fillStyle = wash
+  ctx.fillRect(0, 10, strip.width, 14)
+  ctx.fillStyle = night ? '#adc5fa' : '#f4ffff'
+  for (let i = 0; i < 140; i++) {
+    const x = rng() * strip.width
+    const crest = 0.5 + Math.sin(x * 0.075) * 0.33 + Math.cos(x * 0.126) * 0.17
+    ctx.globalAlpha = 0.12 + crest * 0.65
+    ctx.beginPath()
+    ctx.ellipse(x, 10 - rng() * crest * 7, 0.7 + rng() ** 3 * 11, 0.7 + rng() * 1.6, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  return strip
+}
+
+function drawLapping(ctx: CanvasRenderingContext2D, boards: Board[], held: Board | undefined, t: number, strip: HTMLCanvasElement): void {
   for (const b of boards) {
     if (b.delay > 0 || b.age < 1.8 || b.beached || b === held)
       continue
@@ -1243,96 +1352,62 @@ function drawLapping(ctx: CanvasRenderingContext2D, boards: Board[], held: Board
     const k = p.scale / b.scale
     const w = b.hw * k
     const h = b.hh * k
-    const r = Math.min(10 * p.scale + 4, w, h)
     ctx.save()
     ctx.translate(p.home.x + p.x, p.home.y + p.y)
     ctx.rotate(p.angle)
-    // How deep each edge sits: tipping an edge away from the eye pushes it under.
-    const sink = (v: number): number => 2.5 + Math.max(0, v) * 34
-    const edges: [number, number, number, number, number][] = [
-      [
-        0,
-        -h,
-        0,
-        1,
-        sink(p.tiltX),
-      ],
-      [
-        0,
-        h,
-        0,
-        -1,
-        sink(-p.tiltX),
-      ],
-      [
-        w,
-        0,
-        -1,
-        0,
-        sink(p.tiltY),
-      ],
-      [
-        -w,
-        0,
-        1,
-        0,
-        sink(-p.tiltY),
-      ],
-    ]
-    ctx.save()
-    ctx.beginPath()
-    ctx.roundRect(-w, -h, w * 2, h * 2, r)
-    ctx.clip()
-    for (const [ex, ey, nx, ny, depth] of edges) {
-      const g = ctx.createLinearGradient(ex, ey, ex + nx * depth, ey + ny * depth)
-      g.addColorStop(0, `rgba(${water[0]}, ${water[1]}, ${water[2]}, 0.62)`)
-      g.addColorStop(0.6, `rgba(${water[0]}, ${water[1]}, ${water[2]}, 0.25)`)
-      g.addColorStop(1, `rgba(${water[0]}, ${water[1]}, ${water[2]}, 0)`)
-      ctx.fillStyle = g
-      ctx.fillRect(-w, -h, w * 2, h * 2)
+    // A tilted edge dips deeper and catches more foam. Slide each strip
+    // independently to avoid a rigid white frame around the wood.
+    for (let i = 0; i < 4; i++) {
+      const side = i % 2 === 1
+      const len = Math.max(1, 2 * (side ? h : w) - 7)
+      const tilt = (side ? p.tiltY : p.tiltX) * (i < 2
+        ? 1
+        : -1)
+      const phase = t * 1.6 + b.ax * 0.05 + i * 1.7
+      const depth = 3.4 + Math.max(0, tilt) * 18 + b.lift * 2 + Math.cos(phase) * 0.8
+      const offset = 150 + Math.sin(phase * 0.52) * 30 + i * 25
+      ctx.globalAlpha = clamp(0.68 + tilt * 1.5 + b.lift * 0.26, 0.32, 1)
+      ctx.drawImage(strip, offset, 0, len * 2, 24, -len / 2, -(side ? w : h) - depth * 5 / 7, len, depth * 12 / 7)
+      ctx.rotate(Math.PI / 2)
     }
-    ctx.restore()
-    // A thin bright line where the water meets the wood.
-    ctx.strokeStyle = `${foam}0.55)`
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.roundRect(-w, -h, w * 2, h * 2, r)
-    ctx.stroke()
-    // Bubbles round the rim.
-    const around = (w + h) * 4
-    const count = Math.floor(around / 7)
-    ctx.fillStyle = `${foam}0.41)`
-    ctx.beginPath()
-    for (let i = 0; i < count; i++) {
-      const seed = Math.sin(i * 12.9898 + b.ax * 0.1) * 43758.5453
-      const rnd = seed - Math.floor(seed)
-      const [x, y, nx, ny] = rim(((i + rnd) / count) * around, w, h)
-      // In clumps with gaps between, drifting in and out with the water.
-      const clump = Math.sin(i * 0.7 + b.ax * 0.03 + t * 0.4) * 0.5 + 0.5
-      if (clump < 0.45)
-        continue
-      const out = 1 + (Math.sin(t * (1.5 + rnd * 2) + i) * 0.5 + 0.5) * 3 * rnd
-      const size = 0.5 + rnd * 1.1
-      ctx.moveTo(x + nx * out + size, y + ny * out)
-      ctx.arc(x + nx * out, y + ny * out, size, 0, Math.PI * 2)
-    }
-    ctx.fill()
     ctx.restore()
   }
 }
 
-/** The point `u` px round a box's edge (clockwise from its top-left), and the way out from it. */
-function rim(u: number, w: number, h: number): [number, number, number, number] {
-  if (u < w * 2)
-    return [-w + u, -h, 0, -1]
-  u -= w * 2
-  if (u < h * 2)
-    return [w, -h + u, 1, 0]
-  u -= h * 2
-  if (u < w * 2)
-    return [w - u, h, 0, 1]
-  u -= w * 2
-  return [-w, h - u, -1, 0]
+interface Drop {
+  x: number
+  y: number
+  dx: number
+  dy: number
+  radius: number
+  life: number
+  age: number
+}
+
+function drawSpray(ctx: CanvasRenderingContext2D, drops: Drop[], dt: number, night: boolean): void {
+  ctx.save()
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]!
+    d.age += dt
+    const u = d.age / d.life
+    if (u >= 1) {
+      drops.splice(i, 1)
+      continue
+    }
+    const x = d.x + u * d.dx
+    const y = d.y + u * d.dy
+    const height = 480 * d.life * d.life * u * (1 - u)
+    ctx.globalAlpha = 1 - smooth((u - 0.55) / 0.45)
+    ctx.fillStyle = '#01375355'
+    ctx.beginPath()
+    ctx.ellipse(x + height * 0.35, y + height * 0.5, d.radius * 1.2, d.radius * 0.7, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = night ? '#81f6ff' : '#f7ffff'
+    ctx.beginPath()
+    ctx.arc(x, y - height, d.radius, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
 }
 
 interface Gull {

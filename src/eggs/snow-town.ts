@@ -72,7 +72,7 @@ const CAP = {
 const STOP_X = -0.95
 const HALF = 3.4
 /** The tilt-shift's blur, px per unit of distance from the line in focus (the whole height is 1). */
-const BLUR = 7
+const BLUR = 5.4
 /** The oil lamp's flame. */
 const LAMP = new THREE.Vector3(4.24, 1.785, -0.357)
 
@@ -178,12 +178,16 @@ export function makeTown(stage: Stage, W: number, columnBottom: number, under: E
   scene.fog = new THREE.Fog(0x0B0E1A, 30, 48)
   // Glow for the lamp, the headlight and the windows; tone mapping last. Over a clear background
   // the glow adds onto the page.
-  const composer = low
-    ? null
-    : new EffectComposer(renderer)
+  const composer = !low && renderer.extensions.has('EXT_color_buffer_float')
+    ? new EffectComposer(renderer)
+    : null
   composer?.addPass(new RenderPass(scene, camera))
-  if (high)
-    composer?.addPass(new UnrealBloomPass(new THREE.Vector2(W, h), 0.55, 0.45, 0.85))
+  if (high && composer) {
+    const bloom = new UnrealBloomPass(new THREE.Vector2(W, h), 0.44, 0.42, 0.95)
+    composer.addPass(bloom)
+    // addPass resets bloom to the full drawing buffer. The halo needs less detail.
+    bloom.setSize(W * 0.8, h * 0.8)
+  }
   // A tilt-shift: sharp along the track at the stop, softening above and below it, so the street
   // reads as a model town.
   const focus = new THREE.Vector3(STOP_X + 3, 1, 0.4).project(camera)
@@ -428,21 +432,24 @@ export function makeTown(stage: Stage, W: number, columnBottom: number, under: E
       capDirty = true
   }
 
-  const ray = new THREE.Raycaster()
-  const ndc = new THREE.Vector2()
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
-  const hit = new THREE.Vector3()
+  // An orthographic projection maps the tram roof to a parallelogram. Invert
+  // that affine map once per rendered pose, not once for every falling flake.
+  const clipToPage = new THREE.Matrix4().makeScale(W / 2, -h / 2, 1).setPosition(W / 2, top + h / 2, 0)
+  const tramToPage = new THREE.Matrix4()
+  const pageToRoof = new THREE.Matrix3()
+  function projectRoof(world: THREE.Matrix4): void {
+    tramToPage.copy(clipToPage).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse).multiply(world)
+    const m = tramToPage.elements
+    // The roof has a constant local y. The two remaining axes are x and z.
+    pageToRoof.set(m[0], m[8], m[12] + m[4] * roof.y, m[1], m[9], m[13] + m[5] * roof.y, 0, 0, 1).invert()
+  }
+  const hit = new THREE.Vector2()
   /** The strip of the roof under this point of the page, or -1. */
   function stripAt(px: number, py: number): number {
     if (!tram || !tram.visible)
       return -1
-    ndc.set(px / W * 2 - 1, 1 - (py - top) / h * 2)
-    ray.setFromCamera(ndc, camera)
-    plane.constant = -(tram.position.y + roof.y)
-    if (!ray.ray.intersectPlane(plane, hit))
-      return -1
-    tram.worldToLocal(hit)
-    if (Math.abs(hit.z) > roof.half || hit.x < roof.x0 || hit.x > roof.x1)
+    hit.set(px, py).applyMatrix3(pageToRoof)
+    if (Math.abs(hit.y) > roof.half || hit.x < roof.x0 || hit.x > roof.x1)
       return -1
     return Math.round((hit.x - roof.x0) / (roof.x1 - roof.x0) * CAP.strips)
   }
@@ -467,7 +474,7 @@ export function makeTown(stage: Stage, W: number, columnBottom: number, under: E
     }
     for (let i = 0; i <= CAP.strips; i++) {
       const depth = cap[i]!
-      const [cx, cy] = onPage(tram.localToWorld(crest.set(roof.x0 + strip * i, roof.y + depth, 0)))
+      const { x: cx, y: cy } = crest.set(roof.x0 + strip * i, roof.y + depth, 0).applyMatrix4(tramToPage)
       if (depth > 0.012 && Math.hypot(cx - px, cy - py) < r + 3) {
         const off = depth
         cap[i] = 0
@@ -545,7 +552,7 @@ export function makeTown(stage: Stage, W: number, columnBottom: number, under: E
     at.copy(p).project(camera)
     return [(at.x + 1) / 2 * W, top + (1 - at.y) / 2 * h]
   }
-  const headWorld = new THREE.Vector3()
+  const headPage = new THREE.Vector3()
 
   const lights = new Float32Array([0, 0, 1, 0, 0, 0, 1, 0])
   let time = 0
@@ -567,10 +574,17 @@ export function makeTown(stage: Stage, W: number, columnBottom: number, under: E
       ? clamp((e.clientY - top) / h * 2 - 1, -1, 1)
       : 0
   }, { signal: stage.signal, passive: true })
-  document.documentElement.addEventListener('pointerleave', () => {
+  function centreView(): void {
     lean.tx = 0
     lean.ty = 0
-  }, { signal: stage.signal })
+  }
+  stage.on(document, 'pointerleave', centreView)
+  stage.on(window, 'pointercancel', centreView)
+  stage.on(window, 'blur', centreView)
+  stage.on(window, 'pointerup', (e) => {
+    if (e.pointerType === 'touch')
+      centreView()
+  })
 
   stage.frame((dt) => {
     if (gone || leaving || !ready)
@@ -641,9 +655,8 @@ export function makeTown(stage: Stage, W: number, columnBottom: number, under: E
     lights[2] = W * 0.16
     lights[3] = 0.9 * flicker
     if (tram && tram.visible) {
-      headWorld.copy(head)
-      tram.localToWorld(headWorld)
-      const [hx, hy] = onPage(headWorld)
+      projectRoof(tram.matrixWorld)
+      const { x: hx, y: hy } = headPage.copy(head).applyMatrix4(tramToPage)
       lights[4] = hx + W * 0.1
       lights[5] = hy
       lights[6] = W * 0.1

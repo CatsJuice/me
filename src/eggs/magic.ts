@@ -24,7 +24,7 @@ const TUNE = {
   /** Field of view, deg: the page itself sits at z = 0, filling the screen. */
   fov: 40,
   /** Each card's step in a squared deck, px: across, down, up toward the eye. */
-  stack: [0.2, -0.3, 0.6],
+  stack: [0.08, 0, 0.74],
   /** Where the deck sits, px from the middle of the screen (up). */
   deckY: -10,
 } as const
@@ -92,7 +92,8 @@ interface Card {
   back: THREE.MeshBasicMaterial
   pic: THREE.Mesh
   picMat: THREE.MeshBasicMaterial
-  body: THREE.Mesh[]
+  face: THREE.Mesh
+  rear: THREE.Mesh
   /** The page's card, in this world: centre and size. */
   home: { x: number, y: number, w: number, h: number }
   /** The picture's size on the playing card. */
@@ -139,6 +140,22 @@ function cardGeometry(w: number, h: number, r: number): THREE.BufferGeometry {
   return g
 }
 
+/** A small bevel keeps the sheets legible where they overlap. */
+function paper(ctx: CanvasRenderingContext2D): void {
+  const [w, h] = TUNE.card
+  const stock = ctx.createLinearGradient(0, 0, w, h)
+  stock.addColorStop(0, '#FFFDF6')
+  stock.addColorStop(0.55, '#FBF8F1')
+  stock.addColorStop(1, '#F0E8DA')
+  ctx.fillStyle = stock
+  ctx.beginPath()
+  ctx.roundRect(0, 0, w, h, TUNE.radius)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(73, 50, 31, 0.26)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+}
+
 /**
  * The back of every card: little round avatars tiled on pink, every other one upside down (so the
  * back is the same either way up), in a red rule, with a plaque in the middle: CATSJUICE, oooo.so.
@@ -151,10 +168,7 @@ function backFace(avatar: HTMLImageElement | null): HTMLCanvasElement {
   const cx = w / 2
   const cy = h / 2
   const red = '#D9475F'
-  ctx.fillStyle = '#FBF8F1'
-  ctx.beginPath()
-  ctx.roundRect(0, 0, w, h, TUNE.radius)
-  ctx.fill()
+  paper(ctx)
 
   const m = 6
   ctx.save()
@@ -200,7 +214,14 @@ function backFace(avatar: HTMLImageElement | null): HTMLCanvasElement {
   ctx.roundRect(m + 3, m + 3, w - m * 2 - 6, h - m * 2 - 6, 3)
   ctx.stroke()
 
+  ctx.strokeStyle = '#AB792E'
+  ctx.lineWidth = 0.62
+  ctx.beginPath()
+  ctx.roundRect(m - 1.4, m - 1.4, w - m * 2 + 2.8, h - m * 2 + 2.8, 6)
+  ctx.stroke()
   // the plaque
+  ctx.strokeStyle = red
+  ctx.lineWidth = 1
   ctx.fillStyle = '#FBF8F1'
   ctx.beginPath()
   ctx.roundRect(cx - 34, cy - 13, 68, 26, 13)
@@ -228,20 +249,11 @@ function loadAvatar(): Promise<HTMLImageElement | null> {
 }
 
 /** A card's face: cream, its rank and suit in two corners, a frame where its picture goes. */
-function frontFace(rank: string, suit: string, inset: { w: number, h: number }): HTMLCanvasElement {
+function frontFace(rank: string, suit: string, inset: { w: number, h: number }, k: number): HTMLCanvasElement {
   const [w, h] = TUNE.card
-  const k = 3
   const [c, ctx] = canvas2d(w * k, h * k)
   ctx.scale(k, k)
-  ctx.fillStyle = '#FBF8F1'
-  ctx.beginPath()
-  ctx.roundRect(0, 0, w, h, TUNE.radius)
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.12)'
-  ctx.lineWidth = 0.8
-  ctx.beginPath()
-  ctx.roundRect(0.5, 0.5, w - 1, h - 1, TUNE.radius)
-  ctx.stroke()
+  paper(ctx)
   const red = suit === '♥' || suit === '♦'
   ctx.fillStyle = red
     ? '#C0263A'
@@ -265,7 +277,23 @@ function frontFace(rank: string, suit: string, inset: { w: number, h: number }):
     ? 'rgba(192, 38, 58, 0.55)'
     : 'rgba(31, 29, 36, 0.45)'
   ctx.lineWidth = 0.8
-  ctx.strokeRect((w - inset.w) / 2 - 3, (h - inset.h) / 2 - 3, inset.w + 6, inset.h + 6)
+  const x = (w - inset.w) / 2 - 3
+  const y = (h - inset.h) / 2 - 3
+  ctx.strokeRect(x, y, inset.w + 6, inset.h + 6)
+  ctx.fillStyle = '#B58C52'
+  for (const side of [1, -1]) {
+    ctx.save()
+    ctx.translate(w / 2, h / 2)
+    ctx.scale(side, side)
+    ctx.translate(-w / 2, -h / 2)
+    ctx.fillRect(x - 1, y - 1, 10, 1.6)
+    ctx.fillRect(x - 1, y - 1, 1.6, 10)
+    if (y > 28) {
+      ctx.font = `12px ${FONT}`
+      ctx.fillText(suit, w / 2, y / 2)
+    }
+    ctx.restore()
+  }
   return c
 }
 
@@ -302,9 +330,9 @@ const magic: Egg = {
     // the stage lights go down a little round the edges
     const veil = document.createElement('div')
     veil.className = 'egg-layer'
-    veil.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:69;opacity:0;transition:opacity 1.2s ease;background:radial-gradient(ellipse at 50% 46%, transparent 35%, rgba(0, 0, 0, ${stage.dark
-      ? 0.55
-      : 0.28}) 100%);`
+    veil.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:69;opacity:0;transition:opacity 260ms cubic-bezier(.23,1,.32,1);background:radial-gradient(ellipse at 48% 42%, ${stage.dark
+      ? 'rgba(109,81,65,.24), rgba(5,8,16,.76)'
+      : 'rgba(255,251,236,.52), rgba(97,69,47,.23)'});`
     document.body.append(veil)
 
     const canvas = document.createElement('canvas')
@@ -320,7 +348,7 @@ const magic: Egg = {
       ? '#F3EEE4'
       : '#1F1D24'};text-shadow:0 2px 18px ${stage.dark
       ? 'rgba(0,0,0,0.8)'
-      : 'rgba(255,255,255,0.9)'};opacity:0;transform:translateY(6px);transition:opacity 0.45s ease, transform 0.45s ease;`
+      : 'rgba(255,255,255,0.9)'};opacity:0;transform:translateY(4px);transition:opacity 190ms ease-out, transform 240ms cubic-bezier(.23,1,.32,1);`
     document.body.append(say)
     stage.signal.addEventListener('abort', () => {
       veil.remove()
@@ -330,7 +358,7 @@ const magic: Egg = {
     function speak(key: MessageKey | null): void {
       if (!key) {
         say.style.opacity = '0'
-        say.style.transform = 'translateY(6px)'
+        say.style.transform = stage.reduced ? 'none' : 'translateY(4px)'
         return
       }
       say.textContent = t(key)
@@ -344,13 +372,13 @@ const magic: Egg = {
         canvas,
         antialias: true,
         alpha: true,
-        powerPreference: 'high-performance',
+        powerPreference: 'default',
       })
     }
     catch {
       return stage.end()
     }
-    const ratio = Math.min(devicePixelRatio || 1, stage.maxDpr)
+    const ratio = Math.min(devicePixelRatio || 1, stage.maxDpr, Math.sqrt(3.2e6 / (W * H)))
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     renderer.setClearColor(0x000000, 0)
@@ -375,7 +403,7 @@ const magic: Egg = {
     const sun = new THREE.DirectionalLight(0xFFFFFF, 1)
     sun.position.set(-260, 420, 1200)
     sun.castShadow = true
-    const shadowSize = stage.maxDpr < 2
+    const shadowSize = stage.maxDpr < 2 || Math.min(W, H) < 540
       ? 1024
       : 2048
     sun.shadow.mapSize.set(shadowSize, shadowSize)
@@ -404,7 +432,22 @@ const magic: Egg = {
     /** While cards stand up (the tornado), they're drawn by distance from the eye, not height off the table. */
     let upright = false
     const seen = new THREE.Vector3()
+    const eye = new THREE.Vector3()
+    const light = new THREE.Vector3()
+    const inverseRig = new THREE.Quaternion()
+    const normal = new THREE.Vector3()
     const bodyGeo = cardGeometry(CW, CH, TUNE.radius)
+    // A single shadow-only batch lets us skip the hidden ink, back and photo independently.
+    const casters = new THREE.InstancedMesh(bodyGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), lent.length)
+    casters.castShadow = true
+    casters.frustumCulled = false
+    casters.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    casters.layers.set(1)
+    sc.layers.set(1)
+    rig.add(casters)
+    const printScale = Math.min(W, H) < 540 || ratio <= 1
+      ? 2
+      : 3
     const picGeo = new THREE.PlaneGeometry(1, 1)
     const backTex = keep(texture(backFace(avatar)))
     const order = lent.map((_, i) => i).sort(() => Math.random() - 0.5)
@@ -425,7 +468,7 @@ const magic: Egg = {
       // instead (see `layer`), like cards on a table.
       const flat = { transparent: true, depthTest: false, depthWrite: false }
       const front = new THREE.MeshBasicMaterial({
-        map: keep(texture(frontFace(RANKS[n % 13]!, SUITS[Math.floor(n / 13) % 4]!, inset))),
+        map: keep(texture(frontFace(RANKS[n % 13]!, SUITS[Math.floor(n / 13) % 4]!, inset, printScale))),
         ...flat,
       })
       const back = new THREE.MeshBasicMaterial({ map: backTex, ...flat })
@@ -441,9 +484,6 @@ const magic: Egg = {
       rear.position.z = -0.12
       const pic = new THREE.Mesh(picGeo, picMat)
       pic.position.z = 0.12
-      // The silhouette alone casts a shadow, on either side.
-      front.shadowSide = THREE.DoubleSide
-      face.castShadow = true
       group.add(face, rear, pic)
       rig.add(group)
       return {
@@ -455,7 +495,8 @@ const magic: Egg = {
         back,
         pic,
         picMat,
-        body: [face, rear],
+        face,
+        rear,
         home,
         inset,
         pose: {
@@ -471,43 +512,67 @@ const magic: Egg = {
       }
     })
 
-    function apply(c: Card): void {
+    const matrix = new THREE.Matrix4()
+    function apply(c: Card, nod: number): void {
       const { x, y, z, rx, ry, rz, m, s } = c.pose
       const lift = c.lift * CH * s * 0.32
-      c.group.position.set(x - Math.sin(rz) * lift, y + Math.cos(rz) * lift, z + lift)
-      c.group.rotation.set(rx, ry, rz, 'ZYX')
+      const raisedX = x - Math.sin(rz) * lift
+      const sideLimit = Math.max(0, W * 0.41 - CH * s * 0.56)
+      c.group.position.set(lerp(raisedX, clamp(raisedX, -sideLimit, sideLimit), c.lift), y + Math.cos(rz) * lift, z + lift)
+      c.group.rotation.set(rx + nod + tilt * c.lift * 0.68, ry, rz * (1 - 0.8 * c.lift), 'ZYX')
       c.group.scale.setScalar(s * (1 + c.lift * 0.14))
       const { w, h } = c.home
       const sx = lerp(w / CW, 1, m)
       const sy = lerp(h / CH, 1, m)
-      for (const b of c.body)
-        b.scale.set(sx, sy, 1)
+      c.face.scale.set(sx, sy, 1)
+      c.rear.scale.copy(c.face.scale)
       c.pic.scale.set(lerp(w, c.inset.w, m), lerp(h, c.inset.h, m), 1)
       const show = smooth(0, 0.45, m)
       c.front.opacity = show
       c.back.opacity = show
-      // held up high, off the table, it throws no shadow worth drawing
-      c.body[0]!.castShadow = z < 160
+      // Cull against the eye in rig space, including perspective at the edges of the fan.
+      normal.set(0, 0, 1).applyQuaternion(c.group.quaternion)
+      const facing = normal.dot(seen.subVectors(eye, c.group.position))
+      c.face.visible = show > 0 && facing >= 0
+      c.rear.visible = show > 0 && facing < 0
+      c.pic.visible = facing >= 0
+      const incidence = Math.abs(normal.dot(light))
+      const shade = 0.69 + 0.35 * incidence
+      c.front.color.setScalar(shade)
+      c.back.color.setScalar(shade)
+      if (show > 0 && c.group.position.z < 160) {
+        matrix.compose(c.group.position, c.group.quaternion, c.group.scale).scale(c.face.scale)
+        casters.setMatrixAt(casters.count++, matrix)
+      }
     }
     const byHeight = cards.slice()
     function layer(): void {
       for (const c of cards) {
         c.depth = upright
-          ? c.group.getWorldPosition(seen).z
+          ? seen.copy(c.group.position).applyQuaternion(rig.quaternion).z
           : c.group.position.z
       }
       byHeight.sort((a, b) => a.depth - b.depth)
       byHeight.forEach((c, i) => {
-        c.body[0]!.renderOrder = c.body[1]!.renderOrder = i * 3 + 1
-        c.pic.renderOrder = i * 3 + 2
+        c.face.renderOrder = c.rear.renderOrder = i * 2 + 1
+        c.pic.renderOrder = i * 2 + 2
+        // A narrow strip of contact shade separates the individual sheets of each packet.
+        const above = byHeight[i + 1]
+        if (!above || upright || c.pose.m < 1)
+          return
+        const a = above.group.position
+        const p = c.group.position
+        const overlap = (1 - smooth(0, 48 * c.pose.s, Math.hypot(a.x - p.x, a.y - p.y))) * (1 - smooth(1, 20, a.z - p.z))
+        c.front.color.multiplyScalar(1 - 0.19 * overlap)
+        c.back.color.multiplyScalar(1 - 0.32 * overlap)
       })
     }
-    for (const c of cards)
-      apply(c)
 
     // ———— Moving them ————
     let tweens: Tween[] = []
     let fanOpen = false
+    let finger: { id: number, x: number, y: number, moved: boolean } | null = null
+    let inspectUntil = 0
     let dirty = true
     let selected: Card | null = null
     let leaving = false
@@ -574,6 +639,8 @@ const magic: Egg = {
     // ———— The deck ————
     // A size to look right on the tipped table; smaller on a small screen.
     const S = clamp(Math.min(W / 1000, H / 860) * 1.5, 0.6, 1.35)
+    // Leave headroom for a raised card even on a short landscape display.
+    const fanSize = Math.min(S, H / 655, W / 640)
     let deck: Card[] = [...cards].sort(() => Math.random() - 0.5)
     const n = deck.length
     const [SX, SY, SZ] = TUNE.stack
@@ -685,8 +752,8 @@ const magic: Egg = {
     /** The fan: spread round in one hand, face up, a ripple along it, and shut again. */
     async function fan(): Promise<void> {
       const spread = Math.min(Math.PI * 0.85, 0.16 * n)
-      const R = Math.min(CH * S * 1.2, W * 0.3)
-      const pivot = -H * 0.22
+      const R = Math.min(CH * fanSize * 1.18, W * 0.26)
+      const pivot = Math.min(-R * 0.74, H * 0.26 - R - CH * fanSize * 0.9)
       const at = (k: number): number => lerp(spread / 2, -spread / 2, n > 1
         ? k / (n - 1)
         : 0.5)
@@ -700,7 +767,7 @@ const magic: Egg = {
           ry: 0,
           rz: a,
           m: 1,
-          s: S,
+          s: fanSize,
         }
       }
       if (stage.reduced) {
@@ -726,14 +793,18 @@ const magic: Egg = {
           const i = dir > 0
             ? k
             : n - 1 - k
-          return move(c, pose(k, CH * S * 0.14), 0.2, { delay: i * 0.025, ease: easeOut })
+          return move(c, pose(k, CH * fanSize * 0.14), 0.2, { delay: i * 0.025, ease: easeOut })
             .then(() => move(c, pose(k), 0.28, { ease: easeInOut }))
         }))
         if (leaving)
           return
       }
       await pause(1.1)
+      // Touch scrubbing holds the fan open through the gesture and a short reading pause.
+      while (inspecting())
+        await pause(0.12)
       fanOpen = false
+      finger = null
       selected = null
       if (leaving)
         return
@@ -922,6 +993,9 @@ const magic: Egg = {
     let queued = false
     let cue = 0
     let next: (() => void) | null = null
+    function inspecting(): boolean {
+      return !queued && !leaving && (finger !== null || performance.now() < inspectUntil)
+    }
     async function pause(seconds: number): Promise<void> {
       if (queued || leaving)
         return
@@ -946,14 +1020,14 @@ const magic: Egg = {
       ray.ray.applyMatrix4(inverse.copy(rig.matrixWorld).invert())
       if (!ray.ray.intersectPlane(plane, hit))
         return
-      let nearest = CW * S * 0.5
+      let nearest = CW * fanSize * 0.5
       for (const c of deck) {
         const { x, y, rz } = c.pose
         const dx = hit.x - x
         const dy = hit.y - y
         const across = Math.abs(dx * Math.cos(rz) + dy * Math.sin(rz))
         const along = -dx * Math.sin(rz) + dy * Math.cos(rz)
-        if (across <= nearest && along > -CH * S * 0.55 && along < CH * S * 0.9) {
+        if (across <= nearest && along > -CH * fanSize * 0.55 && along < CH * fanSize * 0.9) {
           selected = c
           nearest = across
         }
@@ -963,8 +1037,13 @@ const magic: Egg = {
       if (e.pointerType !== 'touch')
         selected = null
     }, { signal: stage.signal })
+    function advance(): void {
+      queued = true
+      cue = 0.32
+      next?.()
+    }
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || leaving)
+      if (e.button !== 0 || leaving || !e.isPrimary)
         return
       pick(e)
       if (stage.reduced) {
@@ -974,16 +1053,40 @@ const magic: Egg = {
         }
         return
       }
-      queued = true
-      cue = 0.32
-      next?.()
+      if (fanOpen && e.pointerType === 'touch' && selected) {
+        finger = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          moved: false,
+        }
+        return
+      }
+      advance()
     }, { signal: stage.signal })
+    stage.on(window, 'pointerup', (e) => {
+      if (leaving || finger?.id !== e.pointerId)
+        return
+      if (finger.moved)
+        inspectUntil = performance.now() + 850
+      else
+        advance()
+      finger = null
+    })
+    const release = (): void => {
+      finger = null
+      selected = null
+    }
+    stage.on(window, 'pointercancel', release)
+    stage.on(window, 'blur', release)
     canvas.style.cursor = 'pointer'
     // the deck leans a little toward the pointer
     const lean = { x: 0, y: 0 }
     stage.on(window, 'pointermove', (e) => {
-      if (leaving)
+      if (leaving || (finger && finger.id !== e.pointerId))
         return
+      if (finger && Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > 6)
+        finger.moved = true
       pick(e)
       if (stage.reduced)
         return
@@ -1051,7 +1154,7 @@ const magic: Egg = {
       void show()
     }, 330)
 
-    stage.frame((dt) => {
+    stage.pacedFrame((dt) => {
       if (freed)
         return
       const step = Math.min(dt, 0.05)
@@ -1090,17 +1193,25 @@ const magic: Egg = {
       rig.rotation.y += (ty - rig.rotation.y) * ease
       cue = Math.max(0, cue - step)
       const top = byHeight.at(-1)
+      const liftEase = 1 - Math.exp(-step * 21)
+      inverseRig.copy(rig.quaternion).invert()
+      eye.copy(camera.position).applyQuaternion(inverseRig)
+      light.copy(sun.position).normalize().applyQuaternion(inverseRig)
+      casters.count = 0
       for (const c of cards) {
         const lift = c === selected
           ? 1
           : 0
         c.lift = Math.abs(lift - c.lift) < 0.001
           ? lift
-          : lerp(c.lift, lift, 1 - Math.exp(-step * 21))
-        apply(c)
-        if (cue && c === top)
-          c.group.rotation.x += 0.13 * Math.sin(Math.PI * cue / 0.32)
+          : lerp(c.lift, lift, liftEase)
+        apply(c, cue && c === top
+          ? 0.13 * Math.sin(Math.PI * cue / 0.32)
+          : 0)
       }
+      table.visible = casters.count > 0
+      renderer.shadowMap.autoUpdate = table.visible
+      casters.instanceMatrix.needsUpdate = table.visible
       layer()
       // the headings go, the shadows come
       for (const p of labels) {
@@ -1112,7 +1223,7 @@ const magic: Egg = {
         ? shadowMat.opacity * (1 - step * 4)
         : Math.min(0.32, time * 0.4)
       renderer.render(scene, camera)
-    })
+    }, () => dirty ? 0 : 60)
 
     function free(): void {
       if (freed)
@@ -1123,6 +1234,7 @@ const magic: Egg = {
         if (o instanceof THREE.Mesh)
           (o.material as THREE.Material).dispose()
       })
+      casters.dispose()
       bodyGeo.dispose()
       picGeo.dispose()
       table.geometry.dispose()
@@ -1138,7 +1250,7 @@ const magic: Egg = {
     return async (instant) => {
       leaving = true
       fanOpen = false
-      selected = null
+      release()
       cue = 0
       next?.()
       for (const task of [

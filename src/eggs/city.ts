@@ -1,4 +1,3 @@
-import type { Piece } from './stage'
 import type { Egg } from './types'
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
@@ -40,14 +39,14 @@ const TUNE = {
   /** Day to night: from, to, s. */
   dusk: [3, 15],
   /** Tilt-shift blur, px. */
-  blur: 6,
+  blur: 2.55,
   /** How far the view leans toward the pointer, rad: across, up and down. */
   sway: [0.08, 0.05],
   /** Cars: px/s, and about one per this many px of street. */
   speed: [38, 72],
   spacing: 260,
   /** The way back, s. */
-  exit: 1.5,
+  exit: 1.1,
 } as const
 
 type RGB = [number, number, number]
@@ -266,7 +265,7 @@ interface Lane {
  * `min` px long. Along x first (with `rects` as given), then along y (transposed). A narrow gap
  * gets one street down its middle; a wide one gets a street along each side.
  */
-function streets(rects: Rect[], bounds: Rect, clear: number, min: number): Lane[] {
+function streets(rects: Rect[], bounds: Rect, clear: number, min: number, gutter: number): Lane[] {
   const found: (Lane & { width: number })[] = []
   for (const across of [true, false]) {
     // in the frame of this direction: u along the street, v across it
@@ -327,6 +326,10 @@ function streets(rects: Rect[], bounds: Rect, clear: number, min: number): Lane[
           continue
         const m = open.find(o => !o.seen && Math.min(o.b, b) - Math.max(o.a, a) > 0.85 * Math.max(o.b - o.a, b - a))
         if (m) {
+          // Two nearly matching gaps can still differ by the width of a small
+          // building. Keep only the run every row of this band has in common.
+          m.a = Math.max(m.a, a)
+          m.b = Math.min(m.b, b)
           m.v1 = v
           m.seen = true
         }
@@ -339,16 +342,34 @@ function streets(rects: Rect[], bounds: Rect, clear: number, min: number): Lane[
     }
     done.push(...open)
     for (const band of done) {
+      if (band.b - band.a < min)
+        continue
       const width = band.v1 - band.v0
       const at = width > 46
         ? [band.v0 + 7, band.v1 - 7]
         : [(band.v0 + band.v1) / 2]
       for (const v of at) {
+        // Continue into the suburbs, stopping at any clipped card behind the
+        // header or just beyond the screen. Check the actual centre line.
+        let from = band.a === u0
+          ? -gutter
+          : band.a
+        let to = band.b === u1
+          ? u1 + gutter
+          : band.b
+        for (const r of rs) {
+          if (r.v0 - clear >= v || r.v1 + clear <= v)
+            continue
+          if (r.u1 + clear <= band.a)
+            from = Math.max(from, r.u1 + clear)
+          if (r.u0 - clear >= band.b)
+            to = Math.min(to, r.u0 - clear)
+        }
         found.push({
           across,
           at: v,
-          from: band.a,
-          to: band.b,
+          from,
+          to,
           width,
         })
       }
@@ -369,17 +390,14 @@ function streets(rects: Rect[], bounds: Rect, clear: number, min: number): Lane[
 // ———— The egg ————
 
 interface Building {
-  piece: Piece
   mesh: THREE.Mesh
-  plinth: THREE.Mesh
   /** The card, as a billboard on the roof: hinged at its lower edge, it lies flat on the roof at first. */
   board: THREE.Group
   face: THREE.MeshBasicMaterial
-  legs: THREE.Mesh
+  frame: number
   /** The card's plot, world units: centre and size; and how big the board gets once it stands. */
   plot: { x: number, z: number, w: number, d: number }
   standing: number
-  wall: THREE.MeshStandardMaterial
   seed: { value: number }
   pulse: { value: number }
   height: number
@@ -450,7 +468,7 @@ const city: Egg = {
     const canvas = document.createElement('canvas')
     canvas.className = 'egg-layer'
     canvas.setAttribute('aria-hidden', 'true')
-    canvas.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;z-index:70;opacity:0;transition:opacity 0.3s ease;touch-action:none;`
+    canvas.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;z-index:70;opacity:0;transition:opacity 0.22s ease-out;touch-action:none;`
     document.body.append(canvas)
     stage.signal.addEventListener('abort', () => canvas.remove(), { once: true })
 
@@ -462,7 +480,9 @@ const city: Egg = {
       return stage.end()
     }
     const low = stage.maxDpr === 1
-    let ratio = pr
+    // Keep text sharp in the card textures, but don't allocate two full Retina HDR
+    // buffers for the entire world on large displays.
+    let ratio = Math.min(pr, 1.5, Math.sqrt(2.8e6 / (W * H)))
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     // no tone mapping: seen from above at first, it has to be the page, colour for colour
@@ -571,7 +591,19 @@ const city: Egg = {
     const cool = {
       value: new THREE.Color(0.85, 0.95, 1.15),
     }
-    const boardMat = new THREE.MeshStandardMaterial({ color: 0x2B2E36, roughness: 0.6, metalness: 0.3 })
+    // Shared box instances for the backs and legs of the signs, raised roof edges
+    // and rooftop ventilation units. Only the printed faces need individual maps.
+    const boxesPerRoof = 11
+    const frames = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshStandardMaterial({ roughness: 0.64, metalness: 0.21 }),
+      plots.length * boxesPerRoof,
+    )
+    frames.castShadow = true
+    frames.receiveShadow = true
+    frames.frustumCulled = false
+    scene.add(frames)
+    const plinths: THREE.BufferGeometry[] = []
     const plinthMat = new THREE.MeshBasicMaterial({
       color: srgb(new THREE.Color(), page),
     })
@@ -591,15 +623,35 @@ const city: Egg = {
         shader.uniforms.uHeight = { value: height }
         shader.uniforms.uNight = night
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uHeight;\nvarying float vFloor;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFloor = position.y / uHeight;')
+          .replace('#include <common>', '#include <common>\nuniform float uHeight;\nvarying float vFloor;\nvarying float vRoof;')
+          .replace('#include <uv_vertex>', `
+            #include <uv_vertex>
+            vFloor = position.y / uHeight;
+            vRoof = abs(normal.y);
+            // Scale each block's facade by its real dimensions to keep floors aligned.
+            #ifdef USE_INSTANCING
+              vec2 size = vec2(abs(normal.x) > .5 ? instanceMatrix[2].z : instanceMatrix[0].x, instanceMatrix[1].y);
+              vMapUv *= size;
+              vEmissiveMapUv *= size;
+            #endif
+          `)
         shader.uniforms.uSeed = seed
         shader.uniforms.uWarm = warm
         shader.uniforms.uCool = cool
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying float vFloor;\nuniform float uPulse;\nuniform float uNight;\nuniform float uSeed;\nuniform vec3 uWarm;\nuniform vec3 uCool;')
+          .replace('#include <common>', '#include <common>\nvarying float vFloor;\nvarying float vRoof;\nuniform float uPulse;\nuniform float uNight;\nuniform float uSeed;\nuniform vec3 uWarm;\nuniform vec3 uCool;')
+          .replace('#include <map_fragment>', `
+            #include <map_fragment>
+            // Cool roof membrane and a contact gradient at street level.
+            if (vRoof > .5) {
+              diffuseColor.rgb = mix(diffuse, vec3(.068,.077,.098), .61);
+            } else {
+              diffuseColor.rgb *= .74 + .26 * smoothstep(0., .22, vFloor);
+            }
+          `)
           .replace('#include <emissivemap_fragment>', `
             vec4 wr = texture2D( emissiveMap, vEmissiveMapUv );
+            wr.g *= 1. - vRoof;
             float rank = fract( wr.r + uSeed );
             totalEmissiveRadiance = mix( uWarm, uCool, wr.b ) * wr.g * step( rank + 0.15, uNight * 0.72 );
             totalEmissiveRadiance += uWarm * wr.g * 1.65 * (1.0 - smoothstep(0.06, 0.27, abs(vFloor - uPulse)));
@@ -651,17 +703,12 @@ const city: Egg = {
         : el.matches('.app-item, .job')
           ? 0.22 + rand() * 0.3
           : 0.45 + rand() * 1.35
-      // a plain flat roof; the card goes up on a billboard above it
-      const roof = new THREE.MeshStandardMaterial({
-        color: srgb(new THREE.Color(), mix(wallColor, [60, 62, 68], 0.55)),
-        roughness: 0.95,
-      })
       const seed = {
         value: rand(),
       }
       const pulse = { value: -1 }
       const wall = windowed(srgb(new THREE.Color(), wallColor), seed, pulse, tall)
-      const mesh = new THREE.Mesh(slab(w / U, h / U, radius, tall), [roof, wall])
+      const mesh = new THREE.Mesh(slab(w / U, h / U, radius, tall), wall)
       mesh.position.set(p.home.x / U, 0, p.home.y / U)
       mesh.scale.set(1, FLAT / tall, 1)
       mesh.castShadow = true
@@ -677,28 +724,26 @@ const city: Egg = {
       })
       const board = new THREE.Group()
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(bw, bd).translate(0, bd / 2, 0), face)
-      const backing = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.98, bd * 0.98, 0.014).translate(0, bd / 2, -0.009), boardMat)
-      // The panel and backing overlap. Only one needs to cast the sign's shadow.
-      face.shadowSide = THREE.DoubleSide
-      panel.castShadow = true
-      const legs = new THREE.Mesh(mergeGeometries([
-        new THREE.BoxGeometry(0.014, 1, 0.014).translate(-bw * 0.3, -0.5, -0.009),
-        new THREE.BoxGeometry(0.014, 1, 0.014).translate(bw * 0.3, -0.5, -0.009),
-      ])!, boardMat)
-      legs.castShadow = true
-      board.add(panel, backing, legs)
+      board.add(panel)
       scene.add(board)
-      const plinth = new THREE.Mesh(slab(w / U, h / U, radius, 0.003), plinthMat)
-      plinth.position.copy(mesh.position)
-      scene.add(plinth)
+      const frame = i * boxesPerRoof
+      for (let j = 0; j < boxesPerRoof; j++) {
+        const metal = j < 3
+          ? 0x303542
+          : j < 7
+            ? 0xADAFAF
+            : j < 9
+              ? 0xD3D1C3
+              : 0x555C63
+        frames.setColorAt(frame + j, tmp.setHex(metal))
+      }
+      plinths.push(slab(bw, bd, radius, 0.003).translate(mesh.position.x, 0, mesh.position.z))
       const away = Math.hypot(p.home.x - W / 2, p.home.y - H / 2) / far
       buildings.push({
-        piece: p,
         mesh,
-        plinth,
         board,
         face,
-        legs,
+        frame,
         plot: {
           x: p.home.x / U,
           z: p.home.y / U,
@@ -708,7 +753,6 @@ const city: Egg = {
         standing: el.matches('.app-item, .job')
           ? 0.86
           : 0.8,
-        wall,
         seed,
         pulse,
         height: tall,
@@ -724,6 +768,12 @@ const city: Egg = {
         w: w * s,
         h: h * s,
       })
+    }
+
+    if (plinths.length) {
+      scene.add(new THREE.Mesh(mergeGeometries(plinths)!, plinthMat))
+      for (const geo of plinths)
+        geo.dispose()
     }
 
     // ———— Signs: the headings, painted on the ground ————
@@ -747,46 +797,59 @@ const city: Egg = {
     const top = bar
       ? bar.getBoundingClientRect().bottom
       : 0
+    // Continue roads under the miniature suburbs, beyond the original viewport.
+    const gutter = Math.min(400, Math.ceil(Math.max(W, H) * 0.28))
     const lanes = streets(footprints, {
       x: -30,
       y: top + 10,
-      w: W + 60,
-      h: H - top + 30,
-    }, 10, 130)
-    const [rc, roads] = canvas2d(W, H)
+      w: W + 30,
+      h: H - top - 10,
+    }, 10, 130, gutter)
+    const [rc, roads] = canvas2d(W + gutter * 2, H + gutter * 2)
+    roads.translate(gutter, gutter)
     roads.lineCap = 'round'
-    for (const l of lanes) {
-      const line = (width: number): void => {
-        roads.lineWidth = width
-        roads.beginPath()
+    function paint(width: number, color: string, inset = 0): void {
+      roads.beginPath()
+      roads.strokeStyle = color
+      roads.lineWidth = width
+      for (const l of lanes) {
         if (l.across) {
-          roads.moveTo(l.from, l.at)
-          roads.lineTo(l.to, l.at)
+          roads.moveTo(l.from + inset, l.at)
+          roads.lineTo(l.to - inset, l.at)
         }
         else {
-          roads.moveTo(l.at, l.from)
-          roads.lineTo(l.at, l.to)
+          roads.moveTo(l.at, l.from + inset)
+          roads.lineTo(l.at, l.to - inset)
         }
-        roads.stroke()
-      }
-      roads.strokeStyle = 'rgba(40, 44, 54, 0.55)'
-      roads.setLineDash([])
-      line(19)
-    }
-    for (const l of lanes) {
-      roads.strokeStyle = 'rgba(255, 236, 190, 0.6)'
-      roads.lineWidth = 1
-      roads.setLineDash([5, 6])
-      roads.beginPath()
-      if (l.across) {
-        roads.moveTo(l.from + 8, l.at)
-        roads.lineTo(l.to - 8, l.at)
-      }
-      else {
-        roads.moveTo(l.at, l.from + 8)
-        roads.lineTo(l.at, l.to - 8)
       }
       roads.stroke()
+    }
+    const asphalt = stage.dark ? '#363b48' : '#89919b'
+    paint(20, stage.dark ? '#4b505a' : '#cad0d2')
+    paint(18, asphalt)
+    roads.setLineDash([5, 6])
+    paint(1, '#ffe5ab', 7)
+    // Break the centre line at intersections and put a crossing before each stop.
+    for (const h of lanes) {
+      if (!h.across)
+        continue
+      for (const v of lanes) {
+        if (v.across || v.at < h.from || v.at > h.to || h.at < v.from || h.at > v.to)
+          continue
+        roads.fillStyle = asphalt
+        roads.fillRect(v.at - 9, h.at - 9, 18, 18)
+        roads.fillStyle = '#f6f1df'
+        for (const sign of [-1, 1]) {
+          const x = v.at + sign * 12
+          const y = h.at + sign * 12
+          for (let i = -7; i < 6; i += 2.5) {
+            if (x > h.from + 3 && x < h.to - 3)
+              roads.fillRect(x - 1.5, h.at + i, 3, 1.4)
+            if (y > v.from + 3 && y < v.to - 3)
+              roads.fillRect(v.at + i, y - 1.5, 1.4, 3)
+          }
+        }
+      }
     }
     const roadMat = new THREE.MeshBasicMaterial({
       map: keep(texture(rc)),
@@ -794,7 +857,7 @@ const city: Egg = {
       opacity: 0,
       depthWrite: false,
     })
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(W / U, H / U).rotateX(-Math.PI / 2), roadMat)
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(rc.width / U, rc.height / U).rotateX(-Math.PI / 2), roadMat)
     road.position.set(mid.x, 0.002, mid.z)
     scene.add(road)
 
@@ -812,7 +875,8 @@ const city: Egg = {
         const y = l.across
           ? l.at + side * 12
           : s
-        if (!inside(x, y, 2) && !lampSpots.some(v => Math.hypot(v.x * U - x, v.z * U - y) < 50))
+        const onRoad = lanes.some(other => other.across !== l.across && Math.abs(other.at - s) < 11 && l.at >= other.from - 12 && l.at <= other.to + 12)
+        if (!onRoad && !inside(x, y, 2) && !lampSpots.some(v => Math.hypot(v.x * U - x, v.z * U - y) < 50))
           lampSpots.push(new THREE.Vector3(x / U, 0, y / U))
       }
     }
@@ -915,12 +979,10 @@ const city: Egg = {
           [182, 192, 200],
           [226, 222, 214],
         ]
-    const blockGeos: THREE.BufferGeometry[][] = SHADES.map(() => [])
-    const blockBand: number[][] = SHADES.map(() => [])
+    const bands: { matrix: THREE.Matrix4, color: THREE.Color }[][] = Array.from({ length: BANDS }, () => [])
+    const paints = SHADES.map(shade => srgb(new THREE.Color(), shade))
     {
       const rand = rng(31)
-      const repeatU = 1 / (FACADE.across * FACADE.pitch)
-      const repeatV = 1 / (FACADE.floors * FACADE.floor)
       const STEP = 30
       const reachOut = Math.hypot(W, H) / 2 + 260
       for (let y = -320; y < H + 280; y += STEP) {
@@ -941,29 +1003,11 @@ const city: Egg = {
             const tall = rand() < 0.1
               ? 0.45 + rand() * 0.45
               : 0.1 + rand() * 0.28
-            const g = new THREE.BoxGeometry(bw / U, tall, bd / U)
-            // walls in world units, so the windows come out the same size as everywhere else;
-            // the top and bottom on a bit of plain wall
-            const uv = g.attributes.uv as THREE.BufferAttribute
-            for (let f = 0; f < 6; f++) {
-              for (let v = 0; v < 4; v++) {
-                const i = f * 4 + v
-                if (f === 2 || f === 3) {
-                  uv.setXY(i, 0.02 / repeatU, 0.985 / repeatV)
-                  continue
-                }
-                const across = f < 2
-                  ? bd / U
-                  : bw / U
-                uv.setXY(i, uv.getX(i) * across, uv.getY(i) * tall)
-              }
-            }
-            g.translate(cx / U, tall / 2, cy / U)
+            const matrix = new THREE.Matrix4().makeScale(bw / U, tall, bd / U).setPosition(cx / U, 0, cy / U)
             const shade = Math.floor(rand() * SHADES.length)
             const away = Math.hypot(cx - W / 2, cy - H / 2) / reachOut
             const band = Math.min(BANDS - 1, Math.floor(away * BANDS))
-            blockGeos[shade]!.push(g)
-            blockBand[shade]!.push(band)
+            bands[band]!.push({ matrix, color: paints[shade]! })
           }
           else if ((park || roll > 0.9) && !onPlot(cx, cy, 10) && !onSign(cx, cy, 4) && offLane(cx, cy, 14) && !nearLamp(cx, cy, 12)) {
             // a tree or a few
@@ -976,23 +1020,23 @@ const city: Egg = {
         }
       }
     }
-    /** The blocks, one mesh per colour and band, each band coming up a little after the last. */
-    const blocks: { mesh: THREE.Mesh, band: number }[] = []
-    SHADES.forEach((shade, i) => {
-      const wall = windowed(srgb(new THREE.Color(), shade), { value: i * 0.27 }, { value: -1 }, 1)
-      for (let band = 0; band < BANDS; band++) {
-        const geos = blockGeos[i]!.filter((_, j) => blockBand[i]![j] === band)
-        if (!geos.length)
-          continue
-        const mesh = new THREE.Mesh(mergeGeometries(geos)!, wall)
-        for (const g of geos)
-          g.dispose()
-        mesh.castShadow = true
-        mesh.receiveShadow = true
-        mesh.visible = false
-        scene.add(mesh)
-        blocks.push({ mesh, band })
-      }
+    // One unit box and one batch per rising band, including each block's paint.
+    const blocks: { mesh: THREE.InstancedMesh, band: number }[] = []
+    const block = new THREE.BoxGeometry().translate(0, 0.5, 0)
+    bands.forEach((items, band) => {
+      if (!items.length)
+        return
+      const wall = windowed(white, { value: band * 0.27 }, { value: -1 }, 1)
+      const mesh = new THREE.InstancedMesh(block, wall, items.length)
+      items.forEach(({ matrix, color }, i) => {
+        mesh.setMatrixAt(i, matrix)
+        mesh.setColorAt(i, color)
+      })
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      mesh.visible = false
+      scene.add(mesh)
+      blocks.push({ mesh, band })
     })
     function raise(k: number): void {
       for (const { mesh, band } of blocks) {
@@ -1182,7 +1226,7 @@ const city: Egg = {
         b.face.color.copy(roofTint).multiplyScalar(1 - 0.12 * smooth(0.3, 1, n))
       for (const m of signMats)
         m.color.copy(roofTint).multiplyScalar(dim)
-      roadMat.color.setScalar(dim)
+      roadMat.color.setScalar(1 - (stage.dark ? 0.68 : 0.94) * smooth(0.24, 1, n))
       // sun: high and white, then low and orange, then the moon, cold and dim
       if (n < 0.6)
         sun.position.lerpVectors(sunDay, sunDusk, smooth(0, 0.6, n))
@@ -1201,7 +1245,7 @@ const city: Egg = {
       rearMat.color.setRGB(0.7 + 2 * lit, 0.1 + 0.2 * lit, 0.06 + 0.1 * lit)
       beamMat.opacity = 0.42 * lit
       if (bloom) {
-        bloom.strength = 0.5 * smooth(0.4, 1, n)
+        bloom.strength = 0.34 * smooth(0.4, 1, n)
         bloom.enabled = bloom.strength > 0 || (!warmed && n > 0.32)
         if (bloom.enabled)
           warmed = true
@@ -1222,22 +1266,30 @@ const city: Egg = {
       const m = ray.intersectObjects(meshes, false)[0]?.object
       return buildings.find(b => b.mesh === m || b.board.children.includes(m as THREE.Object3D))
     }
+    let hover: PointerEvent | null = null
+    let touch: PointerEvent | null = null
     stage.on(window, 'pointermove', (e) => {
+      if (touch?.pointerId === e.pointerId && Math.hypot(e.clientX - touch.clientX, e.clientY - touch.clientY) > 8)
+        touch = null
+      if (e.pointerType !== 'touch')
+        hover = e
       if (stage.reduced || leaving)
         return
       lean.tx = clamp(e.clientX / W * 2 - 1, -1, 1)
       lean.ty = clamp(e.clientY / H * 2 - 1, -1, 1)
       focus.to = clamp(1 - e.clientY / H, 0, 1)
-      canvas.style.cursor = hit(e)
-        ? 'pointer'
-        : ''
     }, { passive: true })
-    stage.on(document, 'pointerleave', () => {
+    function centreView(): void {
+      hover = touch = null
+      focus.to = 0.5
       lean.tx = 0
       lean.ty = 0
-    })
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || leaving)
+    }
+    stage.on(document, 'pointerleave', centreView)
+    stage.on(window, 'blur', centreView)
+    stage.on(window, 'pointercancel', centreView)
+    function tap(e: PointerEvent): void {
+      if (leaving)
         return
       const b = hit(e)
       if (!b)
@@ -1251,7 +1303,24 @@ const city: Egg = {
       })
       // and every window in it changes its mind
       b.seed.value = Math.random()
+    }
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !e.isPrimary || leaving)
+        return
+      if (e.pointerType === 'touch')
+        touch = e
+      else
+        tap(e)
     }, { signal: stage.signal })
+    stage.on(window, 'pointerup', (e) => {
+      if (e.pointerId === touch?.pointerId) {
+        if (Math.hypot(e.clientX - touch.clientX, e.clientY - touch.clientY) <= 8)
+          tap(e)
+        touch = null
+      }
+      if (e.pointerType === 'touch' && e.isPrimary)
+        centreView()
+    })
 
     // ———— Running ————
     let exitAt = 0
@@ -1262,8 +1331,9 @@ const city: Egg = {
       ups: [] as number[],
     }
     let finish: (() => void) | null = null
-    let freed = false
     let pressure = 0
+    let shadowAt = -1
+    let shadowNight = -1
 
     const yawScale = Math.min(1, W / (H * 1.1))
     function view(tilt: number): void {
@@ -1278,10 +1348,17 @@ const city: Egg = {
       if (composer) {
         for (const pass of shift)
           pass.enabled = blur > 0.02
-        shift[0]!.uniforms.h!.value = blur / (W * ratio)
-        shift[1]!.uniforms.v!.value = blur / (H * ratio)
+        shift[0]!.uniforms.h!.value = blur / W
+        shift[1]!.uniforms.v!.value = blur / H
       }
       shadeMat.opacity = 0.32 * k
+    }
+
+    function framePart(i: number, x: number, y: number, z: number, w: number, h: number, d: number, parent?: THREE.Matrix4): void {
+      mtx.makeScale(w, h, d).setPosition(x, y, z)
+      if (parent)
+        mtx.premultiply(parent)
+      frames.setMatrixAt(i, mtx)
     }
 
     function place(b: Building, up: number): void {
@@ -1310,9 +1387,43 @@ const city: Egg = {
       const upright = smooth(0, 1, stand)
       b.board.rotation.set(-Math.PI / 2 * (1 - stand) - 0.22 * upright + bounce * 0.08, TUNE.yaw * yawScale * 0.8 * upright, 0, 'YXZ')
       b.board.scale.setScalar(size)
-      b.legs.visible = lift > 0.002
-      b.legs.scale.y = Math.max(0.001, lift / size)
+      b.board.updateMatrix()
+      const { w } = b.plot
+      const frame = b.frame
+      const legs = Math.max(0.0001, lift / size)
+      const hinge = b.board.matrix
+      framePart(frame, 0, d / 2, -0.009, w * 0.98, d * 0.98, 0.014, hinge)
+      framePart(frame + 1, -w * 0.3, -legs / 2, -0.009, 0.014, legs, 0.014, hinge)
+      framePart(frame + 2, w * 0.3, -legs / 2, -0.009, 0.014, legs, 0.014, hinge)
+      const rw = w * b.mesh.scale.x * 0.94
+      const rd = d * b.mesh.scale.z * 0.94
+      const rise = Math.max(0.0001, smooth(0.45, 1, stand))
+      const h = 0.036 * rise
+      for (let j = 0; j < 2; j++) {
+        const side = j - 0.5
+        framePart(frame + 3 + j, x + side * rw, roofY + h / 2, z, 0.021, h, rd)
+        framePart(frame + 5 + j, x, roofY + h / 2, z + side * rd, rw, h, 0.021)
+      }
+      const r = Math.min(0.14, rw * 0.2, rd * 0.16) * rise
+      const sign = b.height > 1
+        ? -1
+        : 1
+      for (let j = 0; j < 2; j++) {
+        const cx = x + sign * (0.33 * rw - j * r * 1.22)
+        const cz = z + rd * 0.32
+        framePart(frame + 7 + j, cx, roofY + r * 0.28, cz, r, r * 0.56, r)
+        framePart(frame + 9 + j, cx, roofY + r * 0.58, cz, r * 0.67, r * 0.05, r * 0.67)
+      }
     }
+
+    let freed = false
+    stage.untilRestored(free)
+    if (composer)
+      renderer.setRenderTarget(composer.readBuffer)
+    await renderer.compileAsync(scene, camera)
+    if (stage.ended)
+      return
+    renderer.setRenderTarget(null)
 
     // Fade the copy in over the page; once it's there, the page underneath goes.
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1325,9 +1436,9 @@ const city: Egg = {
       swapped = true
       for (const p of pieces)
         p.opacity = 0
-    }, 330)
+    }, 250)
 
-    stage.frame((dt) => {
+    stage.pacedFrame((dt) => {
       if (freed)
         return
       const step = Math.min(dt, 0.05)
@@ -1384,9 +1495,16 @@ const city: Egg = {
         }
       }
       view(tilt)
-      light(n)
+      if (time < 4 || leaving || n !== night.value)
+        light(n)
       pulseLamps()
-      renderer.shadowMap.autoUpdate = leaving || n < 1 || time - lastPulse < 1.6
+      // During dusk only the sun moves; reuse the shadow atlas between small angle changes.
+      renderer.shadowMap.autoUpdate = false
+      if (leaving || time < 4 || time - lastPulse < 1.6 || (shadowNight !== n && time - shadowAt >= 1 / 30)) {
+        renderer.shadowMap.needsUpdate = true
+        shadowAt = time
+        shadowNight = n
+      }
       roadMat.opacity = build
       lamps.visible = build > 0.001
       grow(smooth(0.45, 1, build))
@@ -1394,6 +1512,7 @@ const city: Egg = {
       if (leaving || time < 4 || time - lastPulse < 1.75) {
         for (const b of buildings)
           place(b, b.up)
+        frames.instanceMatrix.needsUpdate = true
       }
       drive(stage.reduced
         ? step * 0.35
@@ -1402,6 +1521,14 @@ const city: Egg = {
         composer.render(step)
       else
         renderer.render(scene, camera)
+      // Pointer events can arrive several times between renders. Pick against
+      // the current camera and world matrices only once, after the draw.
+      if (hover && !leaving) {
+        canvas.style.cursor = hit(hover)
+          ? 'pointer'
+          : ''
+        hover = null
+      }
       // keep for the way back
       if (!leaving) {
         from.tilt = tilt
@@ -1455,7 +1582,7 @@ const city: Egg = {
         p.opacity = 1
       await stage.wait(0.04)
       canvas.style.opacity = '0'
-      await stage.wait(0.32)
+      await stage.wait(0.24)
       free()
     }
   },

@@ -88,6 +88,48 @@ float whitewater(vec2 p, float d, float s, vec4 shore, vec2 roll, vec4 wash, out
   return clamp(froth + .13 * wash.a, 0., 1.);
 }
 
+// A disturbed colony flashes cyan, with a softer blue halo in the water.
+// Reuse the advected foam for its dying trail. Only a thin film can glow on sand.
+vec3 blueTears(vec2 p, float d, vec4 shore, vec2 roll, vec4 wash, vec4 local, float white) {
+  float rim = exp(-abs(d - 2.) * .066);
+  float water = smoothstep(-1., 2., d);
+  float film = wash.g * (1. - water);
+  float impact = max(roll.x, roll.y * .82);
+  float swash = rim * (.36 + .64 * smoothstep(0., 40., abs(shore.z)));
+  float churn = max(impact, max(wash.r, swash)) * (water + film);
+  // Diffuse light reflected by the wet tideline, just ahead of the moving foam.
+  float spill = (1. - water) * wash.b * rim * (.38 + .62 * smoothstep(0., 32., abs(shore.z)));
+  float wake = min(1., local.b + local.a);
+  float stirred = max(wake, local.g * (.08 + .45 * churn)) * water;
+  float trail = wash.a * (water + film);
+  if (churn + trail + stirred + spill < .008) return vec3(0.);
+
+  // Patchy blooms drift up the beach with the sheet of water. Leave dark
+  // troughs between them and anchor stranded specks as the wet sand dries.
+  vec2 flow = vec2(1.6 * uTime, uTime * 5. + shore.y * .64);
+  vec2 q = p + flow;
+  vec4 tide = field(q * vec2(.012, .032));
+  vec4 eddy = field(q * .082 + tide.rg * 2.);
+  float colony = smoothstep(.19, .79, .67 * tide.x + .33 * eddy.y);
+  float foam = water * max(white, impact);
+  float body = (.20 + .80 * colony) * (churn * (.56 + .44 * water) + .32 * trail + .31 * spill);
+  float flash = foam * (.14 + .86 * colony) + stirred * (.36 + eddy.x);
+
+  // One jittered light per patch, with a subpixel-sized core and a wider falloff.
+  // The stationary grid is in beach pixels, independent of the render resolution.
+  vec2 grid = (p + (tide.gb - .5) * 6. * water) / 6.;
+  vec4 seed = texelFetch(uNoise, ivec2(floor(grid)) & ivec2(255), 0);
+  vec2 delta = fract(grid) - (.19 + .62 * seed.xy);
+  float r2 = dot(delta, delta);
+  float pulse = uNight < 1. ? .55 : .68 + .32 * sin(seed.z * 6.28 + uTime * (1.8 + seed.w * 2.));
+  float energy = (.26 + .74 * colony) * (churn + .73 * trail) + stirred * 1.7;
+  float point = smoothstep(.63, .91, seed.w + .25 * energy) * pulse * min(1., energy * 1.8);
+  float lights = point * (exp(-r2 * 48.) + .33 * exp(-r2 * 12.));
+  vec3 light = vec3(.005,.25,.73) * body + vec3(.01,.59,.75) * flash;
+  light += vec3(.37,1.08,1.32) * lights;
+  return light * uNight;
+}
+
 void main() {
   float H = uHeight;
   vec2 p = vec2(vUV.x, 1. - vUV.y) * vec2(uStrip.y, H);
@@ -106,14 +148,15 @@ void main() {
 
   vec3 water = vec3(0.), foamColor = vec3(.97);
   vec3 n = vec3(0.,0.,1.);
+  vec2 roll = vec2(0.);
   float white = 0., sparkle = 0.;
   if (d > -2.) {
     float h;
     vec2 slope;
-    vec2 roll = breakers(col, p, shore, h, slope);
+    roll = breakers(col, p, shore, h, slope);
     vec2 waves = chop(p, uTime);
     float inSea = smoothstep(-10., 100., s);
-    n = normalize(vec3(waves * (.43 + .86 * inSea) - slope * 10.5 - wake * .8, 1.));
+    n = normalize(vec3(waves * (.43 + .86 * inSea) - slope * 10.5 - wake * 1.18, 1.));
 
     // Refraction over a shallow sand bar, with a deeper channel on the seaward side.
     float dist = max(0., mix(d * .38, s, smoothstep(0., 115., s)));
@@ -147,7 +190,7 @@ void main() {
     if (wash.a > .012 || roll.x + roll.y > .025 || d < 16.)
       white = whitewater(p, d, s, shore, roll, wash, foamColor);
     float fringe = local.g * smoothstep(.18,.78,field(p * .17 + uTime * .8).r) * .48;
-    water = mix(water, foamColor, min(1., white + fringe)) + ripple * .08;
+    water = mix(water, foamColor, min(1., white + fringe)) + ripple * .16;
   }
   float submerged = smoothstep(-1.25,1.25,d);
   vec3 color = mix(sand,water,submerged);
@@ -159,7 +202,11 @@ void main() {
     float pathX = (p.x - uStrip.y * .68 - (p.y - H) * .15) / (uStrip.y * .078 + (H - p.y) * .052);
     float path = exp(-pathX * pathX) * submerged;
     float glint = max(dot(n, normalize(vec3(.0,.60,1.70))),0.);
-    night += vec3(.75,.86,1.) * ((pow(glint,76.) * .74 + pow(glint,15.) * .17) * path + white * submerged * .27 + sparkle * .08);
+    night += vec3(.75,.86,1.) * ((pow(glint,76.) * .74 + pow(glint,15.) * .17) * path + white * submerged * .12 + sparkle * .08);
+    if (d > -1. || wash.b > .01) {
+      vec3 glow = blueTears(p, d, shore, roll, wash, local, white);
+      night += glow * (1. - night * .72);
+    }
     float warm = 0.;
     for (int i = 0; i < 8; i++) {
       if (i >= uLights) break;

@@ -37,7 +37,7 @@ const TUNE = {
   /** The page, as a backdrop over the machine, dissolves over this span as the camera pulls back. */
   reveal: [0.45, 1.6] as const,
   /** The way out: the camera flies back and the boxes fold onto their cards, then the page returns. */
-  exit: 1.7,
+  exit: 1.16,
   /** A box's edge, as a share of its card's size (geometric mean of its sides), within `box`. */
   boxShare: 0.68,
   box: [0.12, 0.18] as const,
@@ -149,9 +149,9 @@ const PALETTES: Record<'light' | 'dark', Palette> = {
     carpet: '#15101f',
     sign: '#ffd75e',
     ink: '#5b1030',
-    light: 0.9,
-    neon: 0.4,
-    glare: 0.55,
+    light: 1.28,
+    neon: 0.58,
+    glare: 0.4,
     sun: 0.45,
     hemi: 0.22,
     env: 0.18,
@@ -656,8 +656,7 @@ function neon(color: string, k = 4): THREE.MeshBasicMaterial {
 interface Box {
   piece: Piece
   size: number
-  mesh: THREE.Mesh
-  print: THREE.CanvasTexture
+  mesh: THREE.Object3D
   body: CANNON.Body | null
   /** Where the card was, on the plane the boxes start from, and its size there. */
   from: THREE.Vector3
@@ -767,11 +766,14 @@ const claw: Egg = {
       renderer.dispose()
     }
     stage.signal.addEventListener('abort', free, { once: true })
+    await stage.wait(0)
+    if (stage.ended)
+      return
     if (hdr) {
       const pmrem = new THREE.PMREMGenerator(renderer)
       const room = new RoomEnvironment()
       try {
-        env = pmrem.fromScene(room)
+        env = pmrem.fromScene(room, 0, 0.1, 100, { size: 128 })
         scene.environment = env.texture
       }
       finally {
@@ -843,18 +845,6 @@ const claw: Egg = {
     textures.push(...arcade.textures)
     const fog = new THREE.Fog(0, 5, 12)
     scene.fog = fog
-    const draw = (dt: number): void => {
-      arcade.view(camera.position)
-      // Keep the cabinets clear when the camera backs away on a narrow screen.
-      const distance = Math.max(0, camera.position.length() - 4)
-      fog.near = 4.7 + distance
-      fog.far = 12 + distance
-      if (composer)
-        composer.render(dt)
-      else
-        renderer.render(scene, camera)
-    }
-
     const tex = (c: HTMLCanvasElement): THREE.CanvasTexture => {
       const t = texture(c)
       textures.push(t)
@@ -903,15 +893,19 @@ const claw: Egg = {
       toneMapped: false,
       opacity: 0.51,
     })
-    const shadowGeo = new THREE.PlaneGeometry(1, 1)
     // Recess the side machines so the controls never block the play area at full yaw.
-    const neighbours = [-1, 1].map((side) => {
+    const neighbours: ReturnType<typeof makeNeighbour>[] = []
+    for (const side of [-1, 1]) {
       const cabinet = makeNeighbour(side < 0, dark)
       cabinet.group.position.set(side * 1.82, 0, -1.32)
       cabinet.group.rotation.y = -side * 0.14
       scene.add(cabinet.group)
-      return cabinet
-    })
+      neighbours.push(cabinet)
+      await stage.wait(0)
+      if (stage.ended)
+        return
+    }
+    const shadowGeo = new THREE.PlaneGeometry(1, 1)
     for (const machine of [null, ...neighbours]) {
       const contact = new THREE.Mesh(shadowGeo, shadowMat)
       contact.rotation.x = -Math.PI / 2
@@ -1333,6 +1327,43 @@ const claw: Egg = {
       ],
     ])
 
+    // Bake only the fixed, opaque cabinet parts. The controls and the glass
+    // keep their own transforms and sorting, and stay out of the shadow batches.
+    for (const mat of [
+      bodyMat,
+      trimMat,
+      chrome,
+      darkMat,
+      rubber,
+      bedMat,
+      mouthMat,
+    ]) {
+      for (const shadow of [false, true]) {
+        const fixedParts = machine.children.filter((m): m is THREE.Mesh =>
+          m instanceof THREE.Mesh && !(m instanceof THREE.InstancedMesh)
+          && m.material === mat && m.castShadow === shadow)
+        if (fixedParts.length < 2)
+          continue
+        const parts = fixedParts.map((m) => {
+          m.updateMatrix()
+          const g = m.geometry.index
+            ? m.geometry.toNonIndexed()
+            : m.geometry.clone()
+          return g.applyMatrix4(m.matrix)
+        })
+        const merged = mergeGeometries(parts)
+        if (merged) {
+          for (const m of fixedParts) {
+            machine.remove(m)
+            m.geometry.dispose()
+          }
+          add(merged, mat, 0, 0, 0, shadow)
+        }
+        for (const g of parts)
+          g.dispose()
+      }
+    }
+
     // Gantry: rails along the sides, a bridge across, the carriage with its motor, the cable.
     const railY = TOP - 0.035
     for (const sx of [-1, 1])
@@ -1411,25 +1442,52 @@ const claw: Egg = {
       tip.rotation.x = 1.1
       prongs.push({ pivot, elbow })
     }
-    // Each box shares one geometry, one material per project and one draw per pass.
-    const boxGeo = new THREE.BoxGeometry(1, 1, 1)
-    const uv = boxGeo.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) {
-      const lid = i >= 8 && i < 16
-      const tile = lid ? 128 : 256
-      uv.setXY(i, ((lid ? 256 : 0) + 2 + uv.getX(i) * (tile - 4)) / 384, 1 - (2 + (1 - uv.getY(i)) * (tile - 4)) / 256)
-    }
-    boxGeo.clearGroups()
     await stage.wait(0)
     if (stage.ended)
       return
-    const images = posters(pieces)
+    // One print atlas and one draw for the whole pile, including the shadow pass.
+    // Preserve the 3:2 layout of each project's sleeve and lid.
+    const columns = Math.ceil(Math.sqrt(pieces.length * 2 / 3))
+    const rows = Math.ceil(pieces.length / columns)
+    const limit = Math.min(renderer.capabilities.maxTextureSize, 4096)
+    const cell = Math.min(128, Math.floor(limit / Math.max(columns * 3, rows * 2)))
+    const [atlas, ink] = canvas2d(columns * cell * 3, rows * cell * 2)
+    const print = tex(atlas)
+    function printBoxes(): void {
+      const images = posters(pieces)
+      ink.clearRect(0, 0, atlas.width, atlas.height)
+      pieces.forEach((piece, i) => {
+        ink.drawImage(printOf(piece, dark, images[i]), i % columns * cell * 3, Math.floor(i / columns) * cell * 2, cell * 3, cell * 2)
+      })
+      print.needsUpdate = true
+    }
+    printBoxes()
+    const boxGeo = new RoundedBoxGeometry(1, 1, 1, 1, 0.035)
+    const uv = boxGeo.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) {
+      const face = Math.floor(i * 6 / uv.count)
+      const lid = face === 2 || face === 3
+      const tile = lid ? 128 : 256
+      uv.setXY(i, ((lid ? 256 : 0) + 3 + uv.getX(i) * (tile - 6)) / (384 * columns), 1 - (3 + (1 - uv.getY(i)) * (tile - 6)) / (256 * rows))
+    }
+    boxGeo.clearGroups()
+    const tiles = new THREE.InstancedBufferAttribute(new Float32Array(pieces.length * 2), 2)
+    for (let i = 0; i < pieces.length; i++)
+      tiles.setXY(i, i % columns / columns, -Math.floor(i / columns) / rows)
+    boxGeo.setAttribute('tileOffset', tiles)
+    const cardboard = new THREE.MeshStandardMaterial({ map: print, roughness: 0.62 })
+    cardboard.onBeforeCompile = (shader) => {
+      shader.vertexShader = `attribute vec2 tileOffset;\n${shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += tileOffset;')}`
+    }
+    const prizes = new THREE.InstancedMesh(boxGeo, cardboard, pieces.length)
+    prizes.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    prizes.castShadow = prizes.receiveShadow = true
+    prizes.renderOrder = 10
+    prizes.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 3)
+    scene.add(prizes)
+    const hidden = new THREE.Matrix4().makeTranslation(0, -8, 0)
     const boxes: Box[] = pieces.map((piece, i) => {
-      const printTex = tex(printOf(piece, dark, images[i]))
-      const mesh = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ map: printTex, roughness: 0.5 }))
-      mesh.castShadow = mesh.receiveShadow = true
-      mesh.renderOrder = 10
-      scene.add(mesh)
+      const mesh = new THREE.Object3D()
       const h = piece.home
       const from = new THREE.Vector3((h.x - W / 2) * perPx, FLOOR + M.h / 2 - (h.y - H / 2) * perPx, 0)
       const size = boxSizes[i]!
@@ -1447,7 +1505,6 @@ const claw: Egg = {
         piece,
         size,
         mesh,
-        print: printTex,
         body: null,
         from,
         fromW: h.w * perPx,
@@ -1458,6 +1515,23 @@ const claw: Egg = {
         flight: null,
       }
     })
+
+    const draw = (dt: number): void => {
+      boxes.forEach(({ mesh }, i) => {
+        mesh.updateMatrix()
+        prizes.setMatrixAt(i, mesh.visible ? mesh.matrix : hidden)
+      })
+      prizes.instanceMatrix.needsUpdate = true
+      arcade.view(camera.position)
+      // Keep the cabinets clear when the camera backs away on a narrow screen.
+      const distance = Math.max(0, camera.position.length() - 4)
+      fog.near = 4.7 + distance
+      fog.far = 12 + distance
+      if (composer)
+        composer.render(dt)
+      else
+        renderer.render(scene, camera)
+    }
 
     // ———— Physics ————
     const world = new CANNON.World({
@@ -1535,10 +1609,13 @@ const claw: Egg = {
     let timer = 0
     let tried = false
     let prizeAt = -Infinity
+    let releasedAt = -Infinity
     const DOOR_DELAY = 0.38
     let target: { box: Box, stops: number[] } | null = null
     /** A box clicked in the case: the claw goes over it and drops by itself. Steering cancels it. */
     let aim: Box | null = null
+    let hover: Box | null = null
+    let zoomAt = -Infinity
     let held: { box: Box, grip: Grip } | null = null
     const keys = new Set<string>()
     const margin = 0.075 * clawK
@@ -1574,6 +1651,8 @@ const claw: Egg = {
       return best
     }
     function letGo(): void {
+      if (held)
+        releasedAt = time
       held = null
       target = null
     }
@@ -1638,6 +1717,7 @@ const claw: Egg = {
       if (leaving || e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('#egg, #sound')))
         return
       e.preventDefault()
+      hover = null
       drag = {
         x: e.clientX,
         y: e.clientY,
@@ -1664,6 +1744,8 @@ const claw: Egg = {
     stage.on(window, 'blur', endDrag)
     stage.on(window, 'wheel', (e) => {
       manual = true
+      zoomAt = time
+      hover = null
       zoom = lim(zoom * (1 + e.deltaY * 0.0012), 0.55, 1.55)
     })
 
@@ -1760,14 +1842,28 @@ const claw: Egg = {
         film.play().catch(() => {})
     })
 
-    const meshes = boxes.map(b => b.mesh)
+    const outline = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({
+      color: 0xFFB52B,
+      side: THREE.BackSide,
+      toneMapped: false,
+    }))
+    outline.visible = false
+    outline.renderOrder = 11
+    scene.add(outline)
+    const hits: THREE.Intersection[] = []
+    stage.on(document, 'pointerleave', () => {
+      hover = null
+    })
     const ray = new THREE.Raycaster()
     const ndc = new THREE.Vector2()
     function boxAt(x: number, y: number): Box | null {
       ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1)
       ray.setFromCamera(ndc, camera)
-      const hit = ray.intersectObjects(meshes, false).find(h => h.object.visible)
-      return boxes.find(b => b.mesh === hit?.object) ?? null
+      hits.length = 0
+      const index = ray.intersectObject(prizes, false, hits)[0]?.instanceId
+      return index === undefined
+        ? null
+        : boxes[index]!
     }
     stage.on(window, 'pointerup', (e) => {
       if (!drag || e.pointerId !== drag.id)
@@ -1785,6 +1881,7 @@ const claw: Egg = {
       if (drag || e.pointerType !== 'mouse')
         return
       const box = boxAt(e.clientX, e.clientY)
+      hover = box
       document.body.style.cursor = box && (videoOf(box) || (box.body && !box.won))
         ? 'pointer'
         : 'grab'
@@ -1868,6 +1965,11 @@ const claw: Egg = {
               const stops = contacts(box.body!, box.size, pos, clawK, M.w, M.d)
               const touches = stops.filter(Boolean).length
               if (touches >= 2) {
+                // The lifted box may support others, even on the opposite side.
+                for (const other of boxes) {
+                  if (!other.won)
+                    other.body?.wakeUp()
+                }
                 target.stops = stops
                 held = {
                   box,
@@ -1996,8 +2098,7 @@ const claw: Egg = {
       repaint(bannerTex, bannerCanvas(pal))
       void stage.wait(0.35).then(() => {
         if (!stage.ended && !leaving && !freed) {
-          const fresh = posters(pieces)
-          boxes.forEach((box, i) => repaint(box.print, printOf(box.piece, dark, fresh[i])))
+          printBoxes()
         }
       })
     })
@@ -2059,11 +2160,16 @@ const claw: Egg = {
       return
     renderer.setRenderTarget(null)
     // Wait for the first painted frame before fading in.
-    let lastPaint = time
+    let idle = false
+    let stillFor = 0
+    const resting = boxes.map(() => ({
+      point: new CANNON.Vec3(),
+      rotation: new CANNON.Quaternion(),
+    }))
     let lastPhase = -1
     let slowFrames = 0
     let lowered = false
-    stage.frame((frameDt) => {
+    stage.pacedFrame((frameDt) => {
       if (freed)
         return
       const dt = Math.min(frameDt, 1 / 20)
@@ -2076,12 +2182,8 @@ const claw: Egg = {
       time += dt
       knocks = 0
       const falling = !physics || boxes.some(b => !b.won && b.body?.sleepState !== CANNON.Body.SLEEPING)
-      const idle = state === 'idle' && !keys.size && !aim && !held && !drag && !falling
+      idle = state === 'idle' && !keys.size && !aim && !held && !drag && !falling
         && vel.lengthSq() < 0.0001 && time - prizeAt > 2 && time > TUNE.pull[1]
-      if (idle && time - lastPaint < 1 / 32)
-        return
-      const elapsed = Math.min(0.06, time - lastPaint)
-      lastPaint = time
       // Demand a sustained overrun before shedding effects, never a single shader warm-up.
       if (!lowered && time > TUNE.pull[1] && !idle) {
         slowFrames = frameDt > 0.026
@@ -2103,24 +2205,62 @@ const claw: Egg = {
           box.piece.opacity = 1 - smooth(0.1, 0.4, time)
       }
       setCover(1 - smooth(TUNE.reveal[0], TUNE.reveal[1], time))
-      view(elapsed)
+      view(dt)
       if (!physics && time >= TUNE.morph)
         fill()
-      update(elapsed)
-      renderer.shadowMap.needsUpdate = !idle
+      update(dt)
+      renderer.shadowMap.needsUpdate = falling || !!held || time - prizeAt < 2
+        || state !== 'idle' || !!aim || vel.lengthSq() > 0.0001
 
       if (physics) {
-        if (falling || held)
-          world.step(1 / 120, elapsed, 8)
+        if (falling || held) {
+          world.step(1 / 120, dt, 8)
+          // Compare poses over a whole contact window. Instantaneous angular
+          // velocity spikes with tiny solver corrections, even in a settled pile.
+          const settled = !held && boxes.every(({ body, size, won }, i) => {
+            if (won)
+              return true
+            if (!body || body.position.y < FLOOR)
+              return false
+            const { point, rotation: q } = resting[i]!
+            const r = body.quaternion
+            const dot = r.x * q.x + r.y * q.y + r.z * q.z + r.w * q.w
+            // Squared displacement at the corner of a cube rotated about its centre.
+            const turn = 3 * size * size * Math.max(0, 1 - dot * dot)
+            return body.position.distanceSquared(point) + turn < 0.014 ** 2
+          })
+          if (!settled) {
+            boxes.forEach(({ body }, i) => {
+              if (body) {
+                resting[i]!.point.copy(body.position)
+                resting[i]!.rotation.copy(body.quaternion)
+              }
+            })
+            stillFor = 0
+          }
+          else {
+            stillFor += dt
+          }
+          if (stillFor >= 0.32) {
+            for (const box of boxes) {
+              if (!box.won)
+                box.body?.sleep()
+            }
+            stillFor = 0
+          }
+        }
         for (const box of boxes) {
           if (box.flight?.landed)
             continue
           const b = box.body!
           // Down the chute, then through the prize door onto the table.
-          // Fell in while the boxes were still settling: that one doesn't count, back it goes.
-          if (!box.won && state === 'intro' && b.position.y < FLOOR - 0.1) {
+          // The intro can end before the pile settles, especially with reduced motion.
+          // Only a grip (or a box it dislodged) can score. Allow time for the fall.
+          if (!box.won && !held && time - releasedAt > 1 && b.position.y < FLOOR - 0.1) {
             b.position.set(rand(0, M.w / 2 - box.size), TOP - box.size, rand(-0.2, 0.1))
             b.velocity.setZero()
+            b.angularVelocity.setZero()
+            b.wakeUp()
           }
           if (!box.won && b.position.y < FLOOR - 0.32) {
             if (held?.box === box)
@@ -2191,10 +2331,20 @@ const claw: Egg = {
         }
       }
 
+      const selected = aim ?? (state === 'idle'
+        ? hover
+        : null)
+      outline.visible = !!selected && !selected.won && !!selected.body
+      if (selected && outline.visible) {
+        outline.position.copy(selected.mesh.position)
+        outline.quaternion.copy(selected.mesh.quaternion)
+        outline.scale.copy(selected.mesh.scale).multiplyScalar(1.085)
+      }
+
       // The claw and everything it hangs from.
       bridge.position.z = pos.z
       carriage.position.set(pos.x, railY - 0.035, pos.z)
-      gear.rotation.x += vel.length() * elapsed * 40
+      gear.rotation.x += vel.length() * dt * 40
       drum.rotation.x = -pos.y * 60
       const cableTop = railY - 0.06
       const len = Math.max(0.001, cableTop - (pos.y + top * clawK))
@@ -2202,8 +2352,8 @@ const claw: Egg = {
       cable.position.set(pos.x, cableTop - len / 2, pos.z)
       hub.position.copy(pos)
       const sway = stage.reduced ? 0 : 0.20
-      hub.rotation.z = lerp(hub.rotation.z, -vel.x * sway, 1 - Math.exp(-elapsed * 8))
-      hub.rotation.x = lerp(hub.rotation.x, vel.y * sway, 1 - Math.exp(-elapsed * 8))
+      hub.rotation.z = lerp(hub.rotation.z, -vel.x * sway, 1 - Math.exp(-dt * 8))
+      hub.rotation.x = lerp(hub.rotation.x, vel.y * sway, 1 - Math.exp(-dt * 8))
       for (const [i, p] of prongs.entries()) {
         const aperture = Math.max(open, target?.stops[i] ?? 0)
         const { spread, inward } = pose(Math.min(aperture, wallLimit(pos, clawK, M.w, M.d, i)))
@@ -2245,19 +2395,26 @@ const claw: Egg = {
       // The screen pops up while a video plays and folds away when it stops.
       screenUp += ((showing && screen.visible
         ? 1
-        : 0) - screenUp) * Math.min(1, elapsed * 8)
+        : 0) - screenUp) * Math.min(1, dt * 8)
       screen.scale.set(1, Math.max(0.001, screenUp), 1)
       filmMat.opacity = screenUp
       if (screenUp < 0.002 && !showing)
         screen.visible = false
 
-      draw(elapsed)
+      draw(dt)
       if (canvas.style.opacity !== '1')
         canvas.style.opacity = '1'
+    }, () => {
+      if (drag || keys.size || time - zoomAt <= 0.2)
+        return 0
+      return idle && !aim && !leaving
+        ? 30
+        : 60
     })
 
     return async (instant) => {
       film.pause()
+      outline.visible = false
       sfx.run(0, 0)
       if (!instant && !stage.ended && !stage.reduced && !stage.skip.aborted) {
         for (const box of boxes)

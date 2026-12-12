@@ -14,21 +14,36 @@ export interface Dress {
   undress: (instant: boolean) => void
 }
 
-const FADE = 0.55
+const FADE = 0.38
 
 /** An app row turns into a small icon raft, with the same dimensions for paint and collisions. */
-export function raftSize(piece: Piece): { w: number, h: number, icon?: HTMLImageElement } {
+function raftSize(piece: Piece): { w: number, h: number, icon?: HTMLImageElement } {
   const icon = piece.el.querySelector<HTMLImageElement>('.app-row img.app-icon')
   return icon
     ? { w: 112, h: 88, icon }
     : piece.home
 }
 
-export function dress(stage: Stage, piece: Piece, scale: number, night: boolean, delay: number, pole: number): Dress {
+/** Capture the page layout before inserting any raft layers. */
+export function measureRaft(piece: Piece) {
   const el = piece.el
   const { w, h, icon } = raftSize(piece)
   const look = getComputedStyle(el)
   const face = { 'background-color': look.backgroundColor, 'box-shadow': look.boxShadow, 'border-radius': look.borderRadius }
+  const kids = [...el.children].filter((k): k is HTMLElement => k instanceof HTMLElement).map((k) => {
+    const c = getComputedStyle(k)
+    return {
+      el: k,
+      radius: c.borderRadius,
+      shadow: c.boxShadow,
+      background: c.backgroundColor,
+    }
+  })
+  return { el, w, h, icon, face, kids }
+}
+
+export function dress(stage: Stage, measured: ReturnType<typeof measureRaft>, scale: number, night: boolean, delay: number, pole: number): Dress {
+  const { el, w, h, icon, face, kids } = measured
   const ease = (props: string[], d: number): string => props.map(p => `${p} ${FADE}s ease ${d}s`).join(', ')
   const faceProps = Object.keys(face)
   stage.style(el, {
@@ -36,9 +51,6 @@ export function dress(stage: Stage, piece: Piece, scale: number, night: boolean,
     'will-change': 'transform',
     'overflow': 'visible',
     'transition': ease(faceProps, delay),
-    ...(look.position === 'static'
-      ? { position: 'relative' }
-      : {}),
   })
 
   const skin = document.createElement('div')
@@ -65,23 +77,18 @@ export function dress(stage: Stage, piece: Piece, scale: number, night: boolean,
     ? ['opacity']
     : [
         'scale',
+        'background-color',
         'rotate',
         'border-radius',
         'box-shadow',
       ]
-  const kids = [...el.children].filter((k): k is HTMLElement => k !== skin && k instanceof HTMLElement).map((k) => {
-    const c = getComputedStyle(k)
-    stage.style(k, {
+  const tilt = `${((Math.random() - 0.5) * 4).toFixed(1)}deg`
+  for (const kid of kids) {
+    stage.style(kid.el, {
       overflow: 'hidden',
       transition: ease(kidProps, delay),
     })
-    return {
-      el: k,
-      radius: c.borderRadius,
-      shadow: c.boxShadow,
-      tilt: `${((Math.random() - 0.5) * 4).toFixed(1)}deg`,
-    }
-  })
+  }
 
   // Next frame, so the starting look is in place and the changes animate from it.
   let undressed = false
@@ -99,9 +106,10 @@ export function dress(stage: Stage, piece: Piece, scale: number, night: boolean,
         ? { opacity: '0' }
         : {
             'scale': '0.8',
-            'rotate': k.tilt,
+            'rotate': tilt,
             'border-radius': '6px',
-            'box-shadow': '2px 3px 4px rgb(40 25 5 / 0.45)',
+            'background-color': 'var(--c-bg)',
+            'box-shadow': '0 0 0 4px var(--c-bg), 2px 5px 8px 3px rgb(40 25 5 / 0.48)',
           })
     }
   }))
@@ -132,6 +140,7 @@ export function dress(stage: Stage, piece: Piece, scale: number, night: boolean,
               'rotate': '0deg',
               'border-radius': k.radius,
               'box-shadow': k.shadow,
+              'background-color': k.background,
             })
       }
       // Gone once it has faded (the stage puts the card's own styles back after the pieces land).

@@ -92,6 +92,8 @@ class SnowGrid {
   readonly ink: Uint8Array
   readonly snow: Float32Array
   readonly mask: Uint8Array
+  readonly ledges: number[][]
+  readonly patches: Float32Array
   hasSnow = false
   /** Cells of the mask drawn again and not yet sent to the GPU. */
   dirty: Box[] = []
@@ -107,6 +109,43 @@ class SnowGrid {
     this.ink = ink
     this.snow = new Float32Array(cols * rows)
     this.mask = new Uint8Array(cols * rows)
+
+    // Ink is fixed for the lifetime of a scene. Index the ledges once for fine snow
+    // and tile the strip a drift can occupy, including filtering and shadow margins.
+    const tile = 16
+    const width = Math.ceil(cols / tile)
+    const height = Math.ceil(rows / tile)
+    const occupied = new Uint8Array(width * height)
+    this.ledges = Array.from({ length: cols }, () => [])
+    for (let y = 0; y < rows; y++) {
+      const y0 = Math.max(0, Math.floor((y - this.depth * 1.2 - 5) / tile))
+      const y1 = Math.min(height - 1, Math.floor((y + 0.3 * this.depth + 5) / tile))
+      for (let x = 0; x < cols; x++) {
+        if (!this.isLedge(x, y))
+          continue
+        this.ledges[x]!.push(y)
+        const x0 = Math.max(0, Math.floor((x - 3) / tile))
+        const x1 = Math.min(width - 1, Math.floor((x + 3) / tile))
+        for (let j = y0; j <= y1; j++)
+          occupied.fill(1, j * width + x0, j * width + x1 + 1)
+      }
+    }
+    // Adjacent tiles form a single quad. Overlaps would double-blend thin snow.
+    const patches: number[] = []
+    for (let y = 0; y < height; y++) {
+      let x = 0
+      while (x < width) {
+        if (!occupied[y * width + x]) {
+          x++
+          continue
+        }
+        const from = x
+        while (x < width && occupied[y * width + x])
+          x++
+        patches.push(from * tile, y * tile, (x - from) * tile, tile)
+      }
+    }
+    this.patches = new Float32Array(patches)
   }
 
   isLedge(x: number, y: number): boolean {
@@ -408,11 +447,16 @@ float glow(vec2 p) {
 }
 `
 
-const FULLSCREEN_VS = /* glsl */ `#version 300 es
+const CAP_VS = /* glsl */ `#version 300 es
 precision highp float;
+layout(location = 0) in vec4 aPatch;
+layout(location = 2) in vec2 aCorner;
+uniform vec4 uView;
+uniform vec4 uGrid;
+uniform vec4 uRect;
 void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+  vec2 p = (aPatch.xy + aPatch.zw * aCorner) * (uRect.zw / uGrid.xy) + uRect.xy;
+  gl_Position = vec4((2.0 * p / uView.xy - 1.0) * vec2(1., -1.), 0., 1.);
 }`
 
 /** The snow lying on things: smoothed, ragged at the rim, lit from the top left, with a shadow. */
@@ -455,7 +499,10 @@ void main() {
   vec3 col = mix(shade, vec3(1.0), smoothstep(0.18, 0.66, lit));
   // Deep in the drift it is a touch brighter than at its thin rim.
   col *= 0.94 + 0.06 * smoothstep(0.5, 1.0, m);
-  col *= 0.975 + 0.025 * hash21(floor(fp));
+  // Coarser wind scallops and crystalline highlights break up otherwise flat drifts.
+  float crystal = hash21(floor(fp));
+  col *= .94 + .04 * vnoise(g * vec2(.34,.82)) + .04 * crystal;
+  col += .14 * smoothstep(.96, 1., crystal) * lit;
   col *= mix(1.0, 0.9, uView.w);
   // golden under the lamp
   float lg = saturate(glow(fp));
@@ -469,7 +516,7 @@ void main() {
 const SPECK_VS = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 aA;   // x, y, radius (page px), opacity
-layout(location = 1) in vec4 aB;   // softness, seed, 0, 0
+layout(location = 1) in vec4 aB;   // softness, seed, yaw, crystalline fraction
 layout(location = 2) in vec2 aCorner;
 uniform vec4 uView;   // target size, opacity, device px per page px
 out vec2 vQ;
@@ -477,6 +524,7 @@ out vec2 vPos;
 flat out float vAlpha;
 flat out float vSoft;
 flat out float vSeed;
+flat out float vCrystal;
 void main() {
   vec2 corner = aCorner * 2.0 - 1.0;
   float k = uView.w;
@@ -484,7 +532,9 @@ void main() {
   float r = max(aA.z * k, 0.9) + 1.0;
   vec2 p = aA.xy * k + corner * r;
   gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
-  vQ = corner * r / (r - 1.0);
+  float c = cos(aB.z), s = sin(aB.z);
+  vQ = mat2(c, s, -s, c) * corner * r / (r - 1.0);
+  vCrystal = aB.w;
   vPos = p;
   vAlpha = aA.w * uView.z;
   vSoft = aB.x;
@@ -499,12 +549,26 @@ in vec2 vPos;
 flat in float vAlpha;
 flat in float vSoft;
 flat in float vSeed;
+flat in float vCrystal;
 out vec4 outColor;
 void main() {
   // Not quite round.
   float ang = atan(vQ.y, vQ.x);
   float len = length(vQ) * (1.0 + 0.12 * sin(ang * 3.0 + vSeed * 6.283) * (1.0 - vSoft));
   float a = (1.0 - smoothstep(1.0 - vSoft, 1.0, len)) * vAlpha;
+  // A few close, sharp flakes slowly tumble past the lens. Fold six identical
+  // branches into one sector. Keep smaller and defocused flakes soft.
+  if (vCrystal > 0.) {
+    float r = length(vQ);
+    float sector = mod(ang + .523599, 1.047198) - .523599;
+    vec2 q = r * vec2(cos(sector), abs(sin(sector)));
+    float rib = length(q - vec2(clamp(q.x, 0., .84), 0.));
+    vec2 tip = q - vec2(.36, 0.);
+    vec2 axis = vec2(.61, .79);
+    float branch = length(tip - axis * clamp(dot(tip, axis), 0., .29));
+    float flake = 1. - smoothstep(.024, .15, min(branch, rib));
+    a = mix(a, flake * vAlpha, vCrystal);
+  }
   // Shaded underneath, so that it shows against a white page too.
   vec3 col = mix(vec3(1.0), vec3(0.76, 0.83, 0.94), clamp(vQ.y * 0.55 + vQ.x * 0.25 + 0.2, 0.0, 1.0));
   // Flakes going through the lamplight catch it.
@@ -589,7 +653,7 @@ const snow: Egg = {
     }
     const { gl, dpr } = layer
     // Let the driver work on both shaders while the page's text and icons are collected.
-    const capP = program(gl, FULLSCREEN_VS, CAP_FS)
+    const capP = program(gl, CAP_VS, CAP_FS)
     const speckP = program(gl, SPECK_VS, SPECK_FS)
     stage.signal.addEventListener('abort', () => {
       gl.deleteProgram(capP)
@@ -615,7 +679,8 @@ const snow: Egg = {
 
     checkProgram(gl, capP)
     checkProgram(gl, speckP)
-    const emptyVAO = gl.createVertexArray()!
+    const capVAO = gl.createVertexArray()!
+    const capBuffer = gl.createBuffer()!
     const speckVAO = gl.createVertexArray()!
     const speckBuffer = gl.createBuffer()!
     const cornerBuffer = gl.createBuffer()!
@@ -630,8 +695,16 @@ const snow: Egg = {
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)
-    gl.enableVertexAttribArray(2)
-    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0)
+    for (const vao of [speckVAO, capVAO]) {
+      gl.bindVertexArray(vao)
+      gl.enableVertexAttribArray(2)
+      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0)
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, capBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, grid.patches, gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0)
+    gl.vertexAttribDivisor(0, 1)
     gl.bindVertexArray(null)
     gl.bindBuffer(gl.ARRAY_BUFFER, null)
 
@@ -720,13 +793,15 @@ const snow: Egg = {
       : 1050
     const wantedMax = Math.min(limit, W * H * TUNE.flakes * (calm ? 0.5 : 1))
 
-    function newFlake(): Flake {
+    function newFlake(seeding = false): Flake {
       // Small distant crystals stay sharp, occasional flakes close to the lens go soft.
       const near = Math.random() ** 1.6
       const radius = 1.15 + 1.9 * near + 2.8 * near ** 6
       return {
         x: rand(-0.06 * short, W + 0.06 * short),
-        y: -radius - rand(0, 0.05 * H),
+        y: seeding
+          ? rand(0, H)
+          : -radius - rand(0, 0.05 * H),
         radius,
         fall: short * (0.08 + 0.12 * near + 0.03 * Math.random()) * (calm ? 0.55 : 1),
         phase: rand(0, 2 * Math.PI),
@@ -737,7 +812,7 @@ const snow: Egg = {
         seed: Math.random(),
         vx: 0,
         vy: 0,
-        passing: false,
+        passing: seeding,
         sink: Number.NaN,
       }
     }
@@ -788,6 +863,8 @@ const snow: Egg = {
     }
 
     stage.on(window, 'pointermove', (e) => {
+      if (!e.isPrimary)
+        return
       const now = e.timeStamp / 1000
       if (ptr.in) {
         const dt = Math.max(1 / 240, now - ptr.t)
@@ -828,17 +905,32 @@ const snow: Egg = {
       ptr.t = now
       ptr.in = true
     })
-    stage.on(document, 'pointerleave', () => {
+    function resetBrush(): void {
+      ptr.x = ptr.y = -999
       ptr.in = false
       ptr.vx = ptr.vy = 0
+    }
+    stage.on(document, 'pointerleave', resetBrush)
+    stage.on(window, 'pointercancel', resetBrush)
+    stage.on(window, 'blur', resetBrush)
+    stage.on(window, 'pointerup', (e) => {
+      if (e.pointerType === 'touch' && e.isPrimary)
+        resetBrush()
     })
 
     /** A thing knocked, bobbing back: px down, and how fast. */
     const bobs = new Map<Piece, { y: number, v: number }>()
 
     stage.on(window, 'pointerdown', (e) => {
-      if (!on)
+      if (!on || !e.isPrimary || e.button !== 0)
         return
+      if (e.pointerType === 'touch') {
+        resetBrush()
+        ptr.x = e.clientX
+        ptr.y = e.clientY
+        ptr.t = e.timeStamp / 1000
+        ptr.in = true
+      }
       const piece = stage.pieceOf(e.target)
       if (!piece)
         return
@@ -853,9 +945,11 @@ const snow: Egg = {
       for (const c of grid.fallen)
         c.vy = -rand(40, 160)
       takeFallen()
-      const bob = bobs.get(piece) ?? { y: 0, v: 0 }
-      bob.v -= 140
-      bobs.set(piece, bob)
+      if (!calm) {
+        const bob = bobs.get(piece) ?? { y: 0, v: 0 }
+        bob.v -= 140
+        bobs.set(piece, bob)
+      }
       sfx.puff(any
         ? Math.min(1, 0.3 + n / 80)
         : 0.15)
@@ -866,7 +960,7 @@ const snow: Egg = {
     // The snow's first frames, then the town (the snow fades in over 0.4s).
     void stage.wait(0.4).then(loadTown)
     let windLevel = 0
-    stage.frame((dt) => {
+    stage.pacedFrame((dt) => {
       const step = Math.min(dt, 0.05)
       time += step
       opacity = Math.max(0, Math.min(1, opacity + step / (on
@@ -885,7 +979,7 @@ const snow: Egg = {
       if (on) {
         const wanted = Math.floor(wantedMax * Math.min(1, time / TUNE.ramp))
         while (flakes.length < wanted)
-          flakes.push(newFlake())
+          flakes.push(newFlake(flakes.length < wantedMax * 0.65))
         // The fine snow nobody sees falling: it finds a ledge straight down from somewhere on
         // the page, so something under open space gathers more than something under another.
         // Past the bottom it comes round to the top again.
@@ -893,13 +987,16 @@ const snow: Egg = {
         while (dust >= 1) {
           dust -= 1
           const x = Math.floor(Math.random() * cols)
-          let y = Math.floor(Math.random() * rows)
-          for (let n = 0; n < rows; n++) {
-            if (grid.isLedge(x, y) && grid.settle(x, y, grid.depth * 0.075, 3))
+          const y = Math.floor(Math.random() * rows)
+          const ledges = grid.ledges[x]!
+          let start = 0
+          while (start < ledges.length && ledges[start]! < y)
+            start++
+          for (let n = 0; n < ledges.length; n++) {
+            const at = ledges[(start + n) % ledges.length]!
+            // The floor alone can disappear, when the tram scene finishes loading.
+            if (grid.isLedge(x, at) && grid.settle(x, at, grid.depth * 0.075, 3))
               break
-            y = y + 1 === rows
-              ? 0
-              : y + 1
           }
         }
       }
@@ -1050,7 +1147,7 @@ const snow: Egg = {
 
       flush()
       draw()
-    })
+    }, () => calm ? 30 : 60)
 
     function draw(): void {
       const cw = gl.drawingBufferWidth
@@ -1065,8 +1162,8 @@ const snow: Egg = {
       const dark = stage.dark
         ? 1
         : 0
-      if (grid.hasSnow) {
-        gl.bindVertexArray(emptyVAO)
+      if (on && grid.hasSnow) {
+        gl.bindVertexArray(capVAO)
         gl.useProgram(capP)
         gl.activeTexture(gl.TEXTURE0)
         gl.bindTexture(gl.TEXTURE_2D, maskTex)
@@ -1075,12 +1172,12 @@ const snow: Egg = {
         gl.uniform4f(capU.view, cw, ch, opacity, dark)
         gl.uniform4f(capU.grid, cols, rows, 0, 0)
         gl.uniform4fv(capU.lights, lights())
-        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, grid.patches.length / 4)
       }
       const count = Math.min(MAX_SPECKS, flakes.length + clumps.length)
       if (count) {
         let n = 0
-        const put = (x: number, y: number, r: number, a: number, soft: number, seed: number): void => {
+        const put = (x: number, y: number, r: number, a: number, soft: number, seed: number, spin = 0, crystal = 0): void => {
           const o = n * 8
           specks[o] = x
           specks[o + 1] = y
@@ -1088,6 +1185,8 @@ const snow: Egg = {
           specks[o + 3] = a
           specks[o + 4] = soft
           specks[o + 5] = seed
+          specks[o + 6] = spin
+          specks[o + 7] = crystal
           n += 1
         }
         for (const c of clumps) {
@@ -1098,7 +1197,11 @@ const snow: Egg = {
         for (const f of flakes) {
           if (n >= count)
             break
-          put(f.x, f.y, f.radius, f.alpha, 0.42 + 0.56 * f.near, f.seed)
+          const crystal = !calm && f.radius > 3.25 && f.seed > 0.5
+          if (crystal)
+            put(f.x, f.y, f.radius * 1.32, f.alpha, 0.75, f.seed, f.phase * (f.seed - 0.75) * 2.8, 0.84)
+          else
+            put(f.x, f.y, f.radius, f.alpha, 0.42 + 0.56 * f.near, f.seed)
         }
         gl.bindVertexArray(speckVAO)
         gl.bindBuffer(gl.ARRAY_BUFFER, speckBuffer)
@@ -1133,7 +1236,8 @@ const snow: Egg = {
       gl.deleteBuffer(speckBuffer)
       gl.deleteBuffer(cornerBuffer)
       gl.deleteVertexArray(speckVAO)
-      gl.deleteVertexArray(emptyVAO)
+      gl.deleteBuffer(capBuffer)
+      gl.deleteVertexArray(capVAO)
     }
   },
 }
