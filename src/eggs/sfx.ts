@@ -61,6 +61,7 @@ export class Sfx {
   private gale: { gain: GainNode, filter: BiquadFilterNode } | null = null
   private rumble: { gain: GainNode } | null = null
   private sea: { gain: GainNode, filter: BiquadFilterNode } | null = null
+  private drone: { gain: GainNode, filter: BiquadFilterNode, next: number } | null = null
   /** Music goes through its own gain, so it can fade in and out slowly while the effects cut. */
   private band: GainNode | null = null
   private tune: { url: string, level: number, audio?: HTMLAudioElement } | null = null
@@ -481,6 +482,60 @@ export class Sfx {
     const t = this.now
     this.gale.gain.gain.setTargetAtTime(l * 0.16, t, 0.5)
     this.gale.filter.frequency.setTargetAtTime(220 + l * 620, t, 0.5)
+  }
+
+  /** Two slightly detuned voices behind the page. Travel opens the upper harmonics. */
+  space(speed: number, depth: number): void {
+    const { ctx, out } = this
+    if (!ctx || !out || this.gone || muted || document.hidden)
+      return
+    const t = ctx.currentTime
+    if (!this.drone) {
+      const gain = ctx.createGain()
+      gain.gain.value = 0
+      const filter = ctx.createBiquadFilter()
+      filter.frequency.value = 220
+      filter.Q.value = 0.3
+      filter.connect(gain).connect(out)
+      // Octaves and fifths, with a faint ninth partial for the air above them.
+      const partials = new Float32Array(13)
+      partials.set([1, 0.55, 0.33, 0.18], 1)
+      partials[6] = 0.16
+      partials[8] = 0.12
+      partials[9] = 0.08
+      partials[12] = 0.06
+      const wave = ctx.createPeriodicWave(new Float32Array(partials.length), partials, { disableNormalization: true })
+      for (const side of [-1, 1]) {
+        const voice = ctx.createOscillator()
+        voice.setPeriodicWave(wave)
+        voice.frequency.value = 55 + side * 0.033
+        const pan = ctx.createStereoPanner()
+        pan.pan.value = side * 0.58
+        voice.connect(pan).connect(filter)
+        voice.start()
+      }
+      this.drone = { gain, filter, next: t }
+    }
+    // Slow envelopes need only a few targets per second, even at 120 Hz.
+    if (t < this.drone.next)
+      return
+    this.drone.next = t + 0.09
+    const motion = Math.max(0, Math.min(1, speed))
+    const swell = Math.sin(0.51 * t + depth * 0.7)
+    this.drone.gain.gain.setTargetAtTime(0.014 + 0.003 * swell + 0.005 * motion, t, 0.48)
+    this.drone.filter.frequency.setTargetAtTime(275 + 85 * swell + 530 * motion, t, 0.28)
+    this.wind(0.14 * motion)
+  }
+
+  /** An inharmonic glass strike and its faint, late reflection. */
+  spacePing(): void {
+    if (muted || this.gone || document.hidden)
+      return
+    const t = this.now
+    this.tone('sine', 440, t, 1.9, 0.058)
+    this.tone('sine', 1176, t, 0.95, 0.019)
+    this.tone('sine', 2231, t, 0.38, 0.007)
+    this.tone('sine', 439.3, t + 0.19, 2.1, 0.012)
   }
 
   /** A missile coming down for `dur` s: a falling whistle over a rising hiss of air. */
