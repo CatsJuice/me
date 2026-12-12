@@ -1,7 +1,10 @@
 import type { Tick } from '../core/loop'
 import { addTick } from '../core/loop'
-import { springAt } from '../core/spring'
+import { media } from '../core/media'
+import { detectTier } from '../core/quality'
+import { springAt, springDuration } from '../core/spring'
 import { isDark } from '../core/theme'
+import { Sfx } from './sfx'
 
 export type PieceKind = 'card' | 'text' | 'chrome'
 
@@ -52,6 +55,8 @@ export interface LayerGL {
 }
 
 export interface LayerOptions {
+  /** Canvas extent from the top of the viewport, in CSS px. */
+  height?: number
   /** 'back' sits behind the page's content (over its background), 'front' over everything. */
   place?: 'back' | 'front'
   /** Device pixel ratio cap; full-screen shaders want less. */
@@ -68,6 +73,10 @@ export interface LayerOptions {
 export class Stage {
   readonly width = window.innerWidth
   readonly height = window.innerHeight
+  readonly maxDpr = detectTier().maxDpr
+  readonly reduced = media.reducedMotion.matches
+  private readonly fastForward = new AbortController()
+  readonly skip = this.fastForward.signal
   /** Whether the page is in its dark theme right now (it can change while an egg runs). */
   get dark(): boolean {
     return isDark()
@@ -78,6 +87,9 @@ export class Stage {
 
   private readonly abort = new AbortController()
   private readonly lent = new Map<HTMLElement, Piece>()
+  private readonly painted = new WeakMap<Piece, Piece>()
+  private readonly concealed = new Set<HTMLElement>()
+  private readonly disabled = new Set<HTMLElement>()
   /** Each restyled element's inline values from before the egg, per property. */
   private readonly originals = new Map<HTMLElement, Map<string, string>>()
   private readonly layers: HTMLElement[] = []
@@ -88,9 +100,28 @@ export class Stage {
   private shakeX = 0
   private shakeY = 0
 
-  constructor(private readonly finish: () => void) {
+  constructor(private readonly finish: () => void, private readonly cover: (on: boolean, tile?: HTMLElement) => void) {
     this.signal = this.abort.signal
-    this.own.push(addTick(() => this.paint(), 10))
+    this.own.push(addTick((_, dt) => this.paint(dt), 10))
+  }
+
+  /** The user asked to skip the rest of the exit, including the return spring. */
+  skipExit(): void {
+    this.fastForward.abort()
+  }
+
+  /** Register disposal before any async scene preparation can be cancelled. */
+  sfx(): Sfx {
+    const sound = new Sfx()
+    this.signal.addEventListener('abort', () => sound.dispose(), { once: true })
+    return sound
+  }
+
+  disable(el: HTMLElement): void {
+    if (!el.inert) {
+      el.inert = true
+      this.disabled.add(el)
+    }
   }
 
   get ended(): boolean {
@@ -196,6 +227,7 @@ export class Stage {
     for (const el of els) {
       if (this.lent.has(el))
         continue
+      this.disable(el)
       this.style(el, { transition: `opacity ${ms}ms ease`, opacity: '0' })
       this.faded.push(el)
     }
@@ -219,9 +251,17 @@ export class Stage {
       stencil: false,
       premultipliedAlpha: true,
     })
-    return gl
-      ? { canvas, gl, dpr }
-      : null
+    if (!gl) {
+      canvas.remove()
+      this.layers.pop()
+      return null
+    }
+    return { canvas, gl, dpr }
+  }
+
+  /** Keep the page's input lock until the last card has returned, including its exit animation. */
+  untilRestored(release: () => void): void {
+    this.own.push(release)
   }
 
   /** Runs every frame until the egg ends. `dt` and `time` in seconds. */
@@ -239,7 +279,8 @@ export class Stage {
 
   /** Shakes the whole stage; `amount` in px, it dies away over about half a second. */
   shake(amount: number): void {
-    this.trauma = Math.max(this.trauma, amount)
+    if (!this.reduced)
+      this.trauma = Math.max(this.trauma, amount)
   }
 
   /**
@@ -267,12 +308,19 @@ export class Stage {
 
   /** Waits, in seconds; resolves early (and harmlessly) if the egg ends. */
   wait(seconds: number): Promise<void> {
+    if (this.ended || this.skip.aborted)
+      return Promise.resolve()
     return new Promise((resolve) => {
-      const id = setTimeout(resolve, seconds * 1000)
-      this.signal.addEventListener('abort', () => {
+      let id: ReturnType<typeof setTimeout>
+      const done = (): void => {
         clearTimeout(id)
+        this.signal.removeEventListener('abort', done)
+        this.skip.removeEventListener('abort', done)
         resolve()
-      }, { once: true })
+      }
+      id = setTimeout(done, seconds * 1000)
+      this.signal.addEventListener('abort', done)
+      this.skip.addEventListener('abort', done)
     })
   }
 
@@ -286,20 +334,29 @@ export class Stage {
       off()
     this.eggTicks = []
     this.trauma = 0
+    const fade = this.layers.some(el => el.style.opacity !== '0') || this.faded.length > 0
     for (const el of this.layers) {
-      el.style.transition = 'opacity 400ms ease'
+      el.style.transition = 'opacity 240ms ease-out'
       el.style.opacity = '0'
     }
     for (const el of this.faded)
       el.style.opacity = this.originals.get(el)?.get('opacity') ?? ''
-    if (!instant)
-      await this.goHome()
-    for (const off of this.own)
-      off()
+    if (!instant && !this.reduced && !this.skip.aborted && !document.hidden)
+      await this.goHome(fade)
     for (const el of this.layers)
       el.remove()
     for (const el of this.originals.keys())
       this.unstyle(el)
+    for (const el of this.concealed) {
+      el.inert = false
+      this.cover(false, el)
+    }
+    this.concealed.clear()
+    for (const el of this.disabled)
+      el.inert = false
+    this.disabled.clear()
+    for (const off of this.own)
+      off()
     this.lent.clear()
   }
 
@@ -309,12 +366,12 @@ export class Stage {
     this.originals.delete(el)
   }
 
-  private goHome(): Promise<void> {
+  private goHome(fade: boolean): Promise<void> {
     const pieces = [
       ...this.lent.values(),
-    ]
-    if (!pieces.length)
-      return new Promise(resolve => setTimeout(resolve, 400))
+    ].filter(p => Math.abs(p.x) + Math.abs(p.y) > 0.05 || Math.abs(p.angle) + Math.abs(p.tiltX) + Math.abs(p.tiltY) > 0.0001 || p.scale !== 1 || p.opacity !== 1)
+    if (!pieces.length && !fade)
+      return Promise.resolve()
     const from = pieces.map(p => ({
       x: p.x,
       y: p.y,
@@ -326,13 +383,20 @@ export class Stage {
     }))
     // The ones furthest away set off first, so they all land at about the same time.
     const far = Math.max(1, ...from.map(f => Math.hypot(f.x, f.y)))
-    const delays = from.map(f => 0.18 * (1 - Math.hypot(f.x, f.y) / far))
-    const spring = { response: 0.55, damping: 0.82 }
+    const delays = from.map(f => 0.1 * (1 - Math.hypot(f.x, f.y) / far))
+    const spring = { response: 0.46, damping: 0.86 }
+    const duration = springDuration(spring)
     return new Promise((resolve) => {
       let t = 0
-      const off = addTick((_, dt) => {
+      let off: () => void
+      const done = (): void => {
+        off()
+        this.skip.removeEventListener('abort', done)
+        resolve()
+      }
+      off = addTick((_, dt) => {
         t += dt / 1000
-        let settled = true
+        let settled = !fade || t >= 0.3
         pieces.forEach((p, i) => {
           const local = Math.max(0, t - delays[i]!)
           const k = springAt(spring, local)
@@ -344,39 +408,71 @@ export class Stage {
           p.tiltY = f.tiltY * (1 - k)
           p.scale = f.scale + (1 - f.scale) * k
           p.opacity = f.opacity + (1 - f.opacity) * Math.min(1, local * 4)
-          if (local < spring.response * 2.2)
+          const moving = f.x || f.y || f.angle || f.tiltX || f.tiltY || f.scale !== 1
+          if (local < (moving ? duration : 0.25))
             settled = false
         })
-        if (settled) {
-          off()
-          resolve()
-        }
+        if (settled)
+          done()
       }, 0)
+      this.skip.addEventListener('abort', done, { once: true })
     })
   }
 
-  private paint(): void {
+  private paint(dt: number): void {
+    const shaking = this.trauma > 0.05 || this.shakeX || this.shakeY
     if (this.trauma > 0.05) {
       this.shakeX = (Math.random() * 2 - 1) * this.trauma
       this.shakeY = (Math.random() * 2 - 1) * this.trauma
-      this.trauma *= 0.88
+      this.trauma *= 0.88 ** (dt * 0.06)
     }
     else {
       this.trauma = 0
       this.shakeX = this.shakeY = 0
     }
     for (const p of this.lent.values()) {
-      const was = this.originals.get(p.el)
       const x = p.x + this.shakeX
       const y = p.y + this.shakeY
+      const prev = this.painted.get(p)
+      if (prev?.opacity !== p.opacity) {
+        // A swallowed tile can disappear by itself, without a full-screen scene.
+        if (p.opacity === 0 && !p.el.closest('[inert]')) {
+          p.el.inert = true
+          this.concealed.add(p.el)
+          this.cover(true, p.el)
+        }
+        else if (p.opacity > 0 && this.concealed.delete(p.el)) {
+          p.el.inert = false
+          this.cover(false, p.el)
+        }
+        p.el.style.opacity = p.opacity >= 1
+          ? (this.originals.get(p.el)?.get('opacity') ?? '')
+          : p.opacity.toFixed(3)
+      }
+      if (prev?.z !== p.z)
+        p.el.style.zIndex = String(p.z)
+      if (prev) {
+        prev.opacity = p.opacity
+        prev.z = p.z
+        if (prev.x === x && prev.y === y && prev.angle === p.angle && prev.tiltX === p.tiltX && prev.tiltY === p.tiltY && prev.scale === p.scale)
+          continue
+        prev.x = x
+        prev.y = y
+        prev.angle = p.angle
+        prev.tiltX = p.tiltX
+        prev.tiltY = p.tiltY
+        prev.scale = p.scale
+      }
+      else {
+        this.painted.set(p, { ...p, x, y })
+      }
+      const was = this.originals.get(p.el)
       // After the element's own transform (masonry-flow places items with one), so the piece
       // turns about its own centre.
       p.el.style.transform = `${was?.get('transform') ?? ''} translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${p.angle.toFixed(4)}rad)${tilt(p)} scale(${p.scale.toFixed(4)})`
-      p.el.style.opacity = p.opacity >= 1
-        ? (was?.get('opacity') ?? '')
-        : p.opacity.toFixed(3)
-      p.el.style.zIndex = String(p.z)
     }
+    if (!shaking)
+      return
     const shake = this.shakeX || this.shakeY
       ? `${this.shakeX.toFixed(2)}px ${this.shakeY.toFixed(2)}px`
       : ''
@@ -384,19 +480,22 @@ export class Stage {
       el.style.translate = shake
   }
 
-  private canvas({ place = 'front', maxDpr = 2, fade = 0 }: LayerOptions): { canvas: HTMLCanvasElement, dpr: number } {
-    const dpr = Math.min(devicePixelRatio || 1, maxDpr)
+  private canvas({ place = 'front', maxDpr = 2, fade = 0, height = this.height }: LayerOptions): { canvas: HTMLCanvasElement, dpr: number } {
+    const dpr = Math.min(devicePixelRatio || 1, this.maxDpr, maxDpr)
     const canvas = document.createElement('canvas')
     canvas.className = 'egg-layer'
     canvas.width = Math.round(this.width * dpr)
-    canvas.height = Math.round(this.height * dpr)
-    canvas.style.cssText = `position:fixed;left:0;top:0;width:${this.width}px;height:${this.height}px;pointer-events:none;z-index:${place === 'back'
+    canvas.height = Math.max(1, Math.round(height * dpr))
+    canvas.style.cssText = `position:fixed;left:0;top:0;width:${this.width}px;height:${height}px;pointer-events:none;z-index:${place === 'back'
       ? -1
       : 70};`
     if (fade) {
       canvas.style.opacity = '0'
       canvas.style.transition = `opacity ${fade}ms ease`
-      requestAnimationFrame(() => requestAnimationFrame(() => canvas.style.opacity = '1'))
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!this.ended)
+          canvas.style.opacity = '1'
+      }))
     }
     canvas.setAttribute('aria-hidden', 'true')
     document.body.append(canvas)

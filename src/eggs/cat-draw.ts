@@ -115,8 +115,36 @@ const P = (x: number, y: number): Pt => ({ x, y })
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v))
 
+/** Hit tests, tracking and paw targets only need the shoulder or head. */
+function shoulder(L: Look, landing = 0, breath = Math.sin(L.tail * 4.2) * L.sleep): Pt {
+  const sh = P(
+    13 - L.sit * 4 + L.air * 5 + L.hunt * 4 + L.stretch * 5,
+    -21 + L.crouch * 7 * 1.1 - L.sit * 12 + L.loaf * 9 + L.hunt * 6 + L.stretch * 10 + landing * 4 - breath * 0.9,
+  )
+  sh.x = lerp(sh.x, 3, L.rear)
+  sh.y = lerp(sh.y, -43, L.rear)
+  return sh
+}
+
+export function headOf(L: Look, sh = shoulder(L)): Pt {
+  const head = P(
+    sh.x + lerp(lerp(lerp(lerp(lerp(10, 6, L.sit), 13, L.loaf), 15, L.air), 13, L.hunt), 13, L.stretch),
+    sh.y + lerp(lerp(lerp(lerp(lerp(-13, -14, L.sit), -5, L.loaf), -5, L.air), -6, L.hunt), -9, L.stretch) + Math.sin(L.walk * 2) * L.stride * 0.8,
+  )
+  head.x = lerp(head.x, sh.x + 5, L.rear)
+  head.y = lerp(head.y, sh.y - 13, L.rear)
+  // looking up, the neck stretches up with it; looking down, the head drops a little
+  head.x += L.gaze < 0
+    ? L.gaze * 2
+    : L.gaze * 2.5
+  head.y += L.gaze < 0
+    ? L.gaze * 8
+    : L.gaze * 3
+  return head
+}
+
 /** Where the parts are, for a pose: feet at the origin, facing +x, 1 unit about 1 px at size 1. */
-export function rig(L: Look): {
+export function rig(L: Look, landing = 0): {
   hip: Pt
   sh: Pt
   head: Pt
@@ -127,25 +155,25 @@ export function rig(L: Look): {
   tail: Pt[]
 } {
   const down = L.crouch * 7
+  const breath = Math.sin(L.tail * 4.2) * L.sleep
   const hip = P(
     -17 - L.air * 5 + Math.sin(L.tail * 7) * 2.2 * L.wiggle,
-    -19 + down + L.sit * 5 + L.loaf * 6 - L.wiggle * 5 - L.stretch * 6,
+    -19 + down + L.sit * 5 + L.loaf * 6 - L.wiggle * 5 - L.stretch * 6 + landing * 1.5 - breath * 0.45,
   )
-  const sh = P(
-    13 - L.sit * 4 + L.air * 5 + L.hunt * 4 + L.stretch * 5,
-    -21 + down * 1.1 - L.sit * 12 + L.loaf * 9 + L.hunt * 6 + L.stretch * 10,
-  )
+  const sh = shoulder(L, landing, breath)
   if (L.rear > 0) {
     // up on its back legs: rump low over the back feet, chest straight up over it
     hip.x = lerp(hip.x, -8, L.rear)
     hip.y = lerp(hip.y, -15, L.rear)
-    sh.x = lerp(sh.x, 3, L.rear)
-    sh.y = lerp(sh.y, -43, L.rear)
   }
   const foot = (base: number, off: number, root: Pt, sitAt: Pt, airAt: Pt): Pt => {
-    const ph = L.walk + off
-    let x = base + Math.sin(ph) * 9 * L.stride
-    let y = -Math.max(0, -Math.cos(ph)) * 5 * L.stride
+    // A radian of phase is eight pixels of travel. Plant for half a cycle, then
+    // swing forward smoothly to meet the next foothold at zero world speed.
+    const ph = (L.walk + off) % (Math.PI * 2)
+    const swing = Math.max(0, ph / Math.PI - 1)
+    const advance = swing * swing * (3 - 2 * swing)
+    let x = base + (Math.PI / 2 - ph + 2 * Math.PI * advance) * 8 * L.stride
+    let y = -6 * Math.sin(swing * Math.PI) ** 2 * L.stride
     x = lerp(x, sitAt.x, L.sit)
     y = lerp(y, sitAt.y, L.sit)
     x = lerp(x, airAt.x, L.air)
@@ -194,19 +222,7 @@ export function rig(L: Look): {
       feet.farFront = P(lerp(feet.farFront.x, b.x, k), lerp(feet.farFront.y, b.y, k))
     }
   }
-  const head = P(
-    sh.x + lerp(lerp(lerp(lerp(lerp(10, 6, L.sit), 13, L.loaf), 15, L.air), 13, L.hunt), 13, L.stretch),
-    sh.y + lerp(lerp(lerp(lerp(lerp(-13, -14, L.sit), -5, L.loaf), -5, L.air), -6, L.hunt), -9, L.stretch) + Math.sin(L.walk * 2) * L.stride * 0.8,
-  )
-  head.x = lerp(head.x, sh.x + 5, L.rear)
-  head.y = lerp(head.y, sh.y - 13, L.rear)
-  // looking up, the neck stretches up with it; looking down, the head drops a little
-  head.x += L.gaze < 0
-    ? L.gaze * 2
-    : L.gaze * 2.5
-  head.y += L.gaze < 0
-    ? L.gaze * 8
-    : L.gaze * 3
+  const head = headOf(L, sh)
   const { wiping, bob } = washing(L)
   // washing, the head bows to the paw, and further into it as it wipes
   const tilt = L.gaze + L.hunt * 0.1 - L.air * 0.12 - L.yawn * 0.4
@@ -233,7 +249,7 @@ export function rig(L: Look): {
   const root = P(hip.x - 11 + L.rear * 6, hip.y - 2 + L.rear * 8)
   const low = Math.max(L.sit, L.loaf, L.rear)
   const sway = Math.sin(L.tail) * 6
-  const end = P(lerp(root.x - 10 + sway, hip.x + 30, low), lerp(root.y - 26 + L.air * 16, -3, low))
+  const end = P(lerp(root.x - 10 + sway, hip.x + 30, low), lerp(root.y - 26 + L.air * 16 - landing * 9, -3 + breath, low))
   const ctrl = P(lerp(root.x - 20, hip.x - 20, low), lerp(root.y - 2, 2, low))
   // up on its back legs it's out behind, along the ground, the tip flicking
   end.x = lerp(end.x, hip.x - 32, L.rear)
@@ -249,7 +265,7 @@ export function rig(L: Look): {
       ? (t - 0.75) * 20 * (1 - low)
       : 0
     tail.push(P(
-      u * u * root.x + 2 * u * t * ctrl.x + t * t * end.x + hook * Math.sign(sway || 1),
+      u * u * root.x + 2 * u * t * ctrl.x + t * t * end.x + hook * Math.tanh(sway),
       u * u * root.y + 2 * u * t * ctrl.y + t * t * end.y,
     ))
   }
@@ -280,7 +296,7 @@ function washing(L: Look): { wiping: number, bob: number } {
 
 /** Which way to turn the head, and the eyes in it, to look at (tx, ty), in the cat's own frame. */
 export function lookAt(L: Look, tx: number, ty: number): { gaze: number, lookX: number, lookY: number } {
-  const { head } = rig(L)
+  const head = headOf(L)
   const ex = tx - head.x
   const ey = ty - head.y
   const a = Math.atan2(ey, Math.max(Math.abs(ex), 4))
@@ -298,7 +314,7 @@ export function lookAt(L: Look, tx: number, ty: number): { gaze: number, lookX: 
  * and lifts; up on its back legs both paws go at it, turn about, out and back.
  */
 export function strike(L: Look, bat: number, tx: number, ty: number): void {
-  const { sh } = rig(L)
+  const sh = shoulder(L)
   if (L.rear > 0.3) {
     const rest = P(sh.x + 10, sh.y + 6)
     const reach = (u: number): Pt => {
@@ -334,8 +350,8 @@ export function strike(L: Look, bat: number, tx: number, ty: number): void {
 }
 
 /** Draws the cat, feet at the origin, facing +x. */
-export function drawCat(ctx: CanvasRenderingContext2D, L: Look, C: Coat): void {
-  const { hip, sh, head, tilt, feet, elbow, tail } = rig(L)
+export function drawCat(ctx: CanvasRenderingContext2D, L: Look, C: Coat, landing = 0): void {
+  const { hip, sh, head, tilt, feet, elbow, tail } = rig(L, landing)
   const fs = (1 - L.front) * 4.5
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'

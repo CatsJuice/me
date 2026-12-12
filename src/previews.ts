@@ -12,6 +12,7 @@ interface Preview {
 }
 
 export interface Previews {
+  cover: (on: boolean, tile?: HTMLElement) => void
   /** Theme changed: drop loaded videos so the next play uses the matching variant. */
   syncTheme: () => void
 }
@@ -40,6 +41,7 @@ function saveData(): boolean {
  * All playback pauses while the tab is hidden.
  */
 export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
+  let covered = false
   const previews: Preview[] = Array.from(
     document.querySelectorAll<HTMLElement>('[data-video-light]'),
     el => ({
@@ -62,10 +64,11 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
 
   if (autoplay && !saveData()) {
     if (media.coarsePointer.matches) {
+      const afterDwell = (preview: Preview): void => activate(preview, false, covered)
       observe((preview, visible) => {
         clearTimeout(preview.timer)
         if (visible)
-          preview.timer = setTimeout(activate, TOUCH_DWELL_MS, preview)
+          preview.timer = setTimeout(afterDwell, TOUCH_DWELL_MS, preview)
         else
           deactivate(preview)
       }, CENTER_BAND)
@@ -77,7 +80,7 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
       }, PRELOAD_MARGIN)
       observe((preview, visible) => {
         if (visible)
-          activate(preview)
+          activate(preview, false, covered)
         else
           deactivate(preview)
       }, '0px')
@@ -88,29 +91,43 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
       const link = preview.el.closest('a') ?? preview.el
       link.addEventListener('pointerenter', (e) => {
         if (e.pointerType === 'mouse')
-          activate(preview, true)
+          activate(preview, true, covered)
       })
       link.addEventListener('pointerleave', (e) => {
         if (e.pointerType === 'mouse')
           deactivate(preview)
       })
-      link.addEventListener('focusin', () => activate(preview, true))
+      link.addEventListener('focusin', () => activate(preview, true, covered))
       link.addEventListener('focusout', () => deactivate(preview))
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
-    for (const preview of previews) {
-      if (!preview.active || !preview.video)
-        continue
-      if (document.hidden)
-        preview.video.pause()
-      else
-        play(preview.video)
-    }
-  })
+  function sync(preview: Preview): void {
+    if (!preview.active || !preview.video)
+      return
+    if (document.hidden || covered || preview.el.closest('[inert]'))
+      preview.video.pause()
+    else
+      play(preview.video)
+  }
+  function syncPlayback(): void {
+    previews.forEach(sync)
+  }
+  document.addEventListener('visibilitychange', syncPlayback)
 
   return {
+    cover(on, tile) {
+      if (tile) {
+        const el = tile.querySelector<HTMLElement>('[data-video-light]')
+        const preview = el && byElement.get(el)
+        if (preview)
+          sync(preview)
+      }
+      else if (covered !== on) {
+        covered = on
+        syncPlayback()
+      }
+    },
     syncTheme() {
       for (const preview of previews) {
         if (preview.base.light === preview.base.dark || !preview.video)
@@ -119,7 +136,7 @@ export function setupPreviews({ autoplay }: { autoplay: boolean }): Previews {
         preview.video = undefined
         preview.el.classList.remove('playing')
         if (preview.active)
-          activate(preview)
+          activate(preview, false, covered)
       }
     },
   }
@@ -148,12 +165,12 @@ function ensureVideo(preview: Preview): HTMLVideoElement {
 }
 
 /** `restart`: start from the top (hover) rather than resume (scrolling back into view). */
-function activate(preview: Preview, restart = false): void {
+function activate(preview: Preview, restart: boolean, covered: boolean): void {
   preview.active = true
   const video = ensureVideo(preview)
   if (restart && video.readyState > 0)
     video.currentTime = 0
-  if (!document.hidden)
+  if (!document.hidden && !covered && !preview.el.closest('[inert]'))
     play(video)
 }
 

@@ -48,7 +48,7 @@ interface Card {
  * Without hover (touch), a tap opens the row's card instead of its link, and a tap on the open card
  * follows the link. A tap anywhere outside the list folds it.
  */
-export function setupIndie(): { syncTheme: () => void } {
+export function setupIndie(): { syncTheme: () => void, cover: (on: boolean) => void } {
   const demos: Demo[] = []
   const items = [
     ...document.querySelectorAll<HTMLElement>('.app-item[data-demo]'),
@@ -57,6 +57,7 @@ export function setupIndie(): { syncTheme: () => void } {
   if (!list) {
     return {
       syncTheme: () => {},
+      cover: () => {},
     }
   }
   const { duration, easing } = springTiming()
@@ -65,6 +66,7 @@ export function setupIndie(): { syncTheme: () => void } {
 
   const cards = new Map<HTMLElement, Card>()
   let current: Card | null = null
+  let covered = false
   let timer = 0
 
   function cardFor(item: HTMLElement): Card | null {
@@ -102,7 +104,7 @@ export function setupIndie(): { syncTheme: () => void } {
   /** Makes `card` the open one (null: none), closing the previous in the same frame. */
   function show(card: Card | null): void {
     clearTimeout(timer)
-    if (card === current)
+    if (card === current || (covered && card))
       return
     const previous = current
     current = card
@@ -176,11 +178,30 @@ export function setupIndie(): { syncTheme: () => void } {
   const idle = (): Promise<void> => new Promise(resolve => 'requestIdleCallback' in window
     ? requestIdleCallback(() => resolve(), { timeout: 2000 })
     : setTimeout(resolve, 200))
+  // Give an active egg the main thread. Hover/focus can still request a demo directly.
+  async function whenQuiet(): Promise<void> {
+    await idle()
+    if (!document.documentElement.classList.contains('egg-on'))
+      return
+    await new Promise<void>((resolve) => {
+      const watch = new MutationObserver(() => {
+        if (document.documentElement.classList.contains('egg-on'))
+          return
+        watch.disconnect()
+        resolve()
+      })
+      watch.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class'],
+      })
+    })
+    await idle()
+  }
   const preload = async (): Promise<void> => {
     for (const item of items) {
-      await idle()
+      await whenQuiet()
       const demo = await cardFor(item)?.demo
-      await idle()
+      await whenQuiet()
       demo?.prime()
     }
   }
@@ -190,6 +211,11 @@ export function setupIndie(): { syncTheme: () => void } {
     addEventListener('load', () => void preload(), { once: true })
 
   return {
+    cover(on) {
+      covered = on
+      if (on)
+        show(null)
+    },
     syncTheme: () => demos.forEach(d => d.syncTheme()),
   }
 }

@@ -11,13 +11,22 @@ export interface Dress {
   /** Redraws the logs for the other theme. */
   restyle: (night: boolean) => void
   /** Starts turning it back into a card; call as the egg ends, while the pieces ease home. */
-  undress: () => void
+  undress: (instant: boolean) => void
 }
 
-const FADE = 0.8
+const FADE = 0.55
+
+/** An app row turns into a small icon raft, with the same dimensions for paint and collisions. */
+export function raftSize(piece: Piece): { w: number, h: number, icon?: HTMLImageElement } {
+  const icon = piece.el.querySelector<HTMLImageElement>('.app-row img.app-icon')
+  return icon
+    ? { w: 112, h: 88, icon }
+    : piece.home
+}
 
 export function dress(stage: Stage, piece: Piece, scale: number, night: boolean, delay: number, pole: number): Dress {
   const el = piece.el
+  const { w, h, icon } = raftSize(piece)
   const look = getComputedStyle(el)
   const face = { 'background-color': look.backgroundColor, 'box-shadow': look.boxShadow, 'border-radius': look.borderRadius }
   const ease = (props: string[], d: number): string => props.map(p => `${p} ${FADE}s ease ${d}s`).join(', ')
@@ -35,20 +44,31 @@ export function dress(stage: Stage, piece: Piece, scale: number, night: boolean,
   const skin = document.createElement('div')
   skin.setAttribute('aria-hidden', 'true')
   skin.style.cssText = `position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:0;transition:opacity ${FADE}s ease ${delay}s;`
+  if (icon) {
+    // The original link spans the whole row. Its hover demo must not open under a neighbouring raft.
+    stage.disable(el)
+    const badge = icon.cloneNode(false) as HTMLImageElement
+    badge.className = ''
+    badge.style.cssText = 'width:64px;height:64px;filter:drop-shadow(2px 3px 3px #28190599);'
+    skin.style.cssText += `width:${w}px;height:${h}px;inset:50% auto auto 50%;translate:-50% -50%;display:grid;place-items:center;`
+    skin.append(badge)
+  }
   const paint = (dark: boolean): void => {
-    for (const [prop, value] of Object.entries(raft(piece.home.w, piece.home.h, scale, dark, pole)))
+    for (const [prop, value] of Object.entries(raft(w, h, scale, dark, pole)))
       skin.style.setProperty(prop, value)
   }
   paint(night)
   el.prepend(skin)
 
   // What was on the card lies on the raft, a little smaller, so the logs show all round.
-  const kidProps = [
-    'scale',
-    'rotate',
-    'border-radius',
-    'box-shadow',
-  ]
+  const kidProps = icon
+    ? ['opacity']
+    : [
+        'scale',
+        'rotate',
+        'border-radius',
+        'box-shadow',
+      ]
   const kids = [...el.children].filter((k): k is HTMLElement => k !== skin && k instanceof HTMLElement).map((k) => {
     const c = getComputedStyle(k)
     stage.style(k, {
@@ -65,25 +85,35 @@ export function dress(stage: Stage, piece: Piece, scale: number, night: boolean,
 
   // Next frame, so the starting look is in place and the changes animate from it.
   let undressed = false
+  stage.signal.addEventListener('abort', () => {
+    if (!undressed)
+      skin.remove()
+  }, { once: true })
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (undressed)
+    if (undressed || stage.ended)
       return
     skin.style.opacity = '1'
     stage.style(el, { 'background-color': 'transparent', 'box-shadow': '0 0 0 0 transparent', 'border-radius': '0px' })
     for (const k of kids) {
-      stage.style(k.el, {
-        'scale': '0.8',
-        'rotate': k.tilt,
-        'border-radius': '6px',
-        'box-shadow': '2px 3px 4px rgb(40 25 5 / 0.45)',
-      })
+      stage.style(k.el, icon
+        ? { opacity: '0' }
+        : {
+            'scale': '0.8',
+            'rotate': k.tilt,
+            'border-radius': '6px',
+            'box-shadow': '2px 3px 4px rgb(40 25 5 / 0.45)',
+          })
     }
   }))
 
   return {
     restyle: paint,
-    undress: () => {
+    undress: (instant) => {
       undressed = true
+      if (instant || stage.reduced || stage.skip.aborted || document.hidden) {
+        skin.remove()
+        return
+      }
       skin.style.transition = `opacity ${FADE * 0.75}s ease`
       skin.style.opacity = '0'
       stage.style(el, {
@@ -91,16 +121,28 @@ export function dress(stage: Stage, piece: Piece, scale: number, night: boolean,
         ...face,
       })
       for (const k of kids) {
-        stage.style(k.el, {
-          'transition': ease(kidProps, 0),
-          'scale': '1',
-          'rotate': '0deg',
-          'border-radius': k.radius,
-          'box-shadow': k.shadow,
-        })
+        stage.style(k.el, icon
+          ? {
+              transition: ease(kidProps, 0),
+              opacity: '1',
+            }
+          : {
+              'transition': ease(kidProps, 0),
+              'scale': '1',
+              'rotate': '0deg',
+              'border-radius': k.radius,
+              'box-shadow': k.shadow,
+            })
       }
       // Gone once it has faded (the stage puts the card's own styles back after the pieces land).
-      setTimeout(() => skin.remove(), 2500)
+      let timer: ReturnType<typeof setTimeout>
+      const remove = (): void => {
+        clearTimeout(timer)
+        stage.skip.removeEventListener('abort', remove)
+        skin.remove()
+      }
+      timer = setTimeout(remove, FADE * 800)
+      stage.skip.addEventListener('abort', remove, { once: true })
     },
   }
 }

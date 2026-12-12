@@ -8,6 +8,7 @@ import { Press } from './press'
 import { createTheater } from './theater'
 
 export interface Posts {
+  cover: (on: boolean, tile?: HTMLElement) => void
   /** Theme changed: the card's letterbox colour may have too. */
   syncTheme: () => void
 }
@@ -27,6 +28,11 @@ const SKIP_S = 10
 
 const HOVER = matchMedia('(hover: hover)')
 
+/** The video playing now: starting another pauses it. */
+let playing: HTMLVideoElement | undefined
+let covered = false
+let pausedByEgg: HTMLVideoElement | undefined
+
 /**
  * Post cards play their video in place with our own controls, laid out as the iOS 27 video player
  * lays its own (measured on the simulator, on a 360 pt wide video), on Hanmo's dark glass drawn
@@ -41,6 +47,14 @@ export function setupPosts({ lenis }: { lenis: Lenis | null }): Posts {
     ...document.querySelectorAll<HTMLElement>('[data-post-video]'),
   ]
   const players = roots.map(root => new Player(root, lenis))
+  function resume(): void {
+    if (!covered && !document.hidden && pausedByEgg && !pausedByEgg.closest('[inert]')) {
+      if (playing === pausedByEgg && pausedByEgg.isConnected && !pausedByEgg.ended)
+        void pausedByEgg.play().catch(() => {})
+      pausedByEgg = undefined
+    }
+  }
+  document.addEventListener('visibilitychange', resume)
   if (players.length) {
     // The renderer and its shaders load on their own, after the page is up.
     void import('./glass').then(({ Glass }) => {
@@ -50,12 +64,20 @@ export function setupPosts({ lenis }: { lenis: Lenis | null }): Posts {
     })
   }
   return {
+    cover(on, tile) {
+      if (tile && (!playing || !tile.contains(playing)))
+        return
+      if (!tile)
+        covered = on
+      if (on && playing && !playing.paused) {
+        pausedByEgg = playing
+        playing.pause()
+      }
+      resume()
+    },
     syncTheme: () => players.forEach(p => p.restyle()),
   }
 }
-
-/** The video playing now: starting another pauses it. */
-let playing: HTMLVideoElement | undefined
 
 interface Layout {
   /** Scale of every length against the iOS player's 360 pt layout. */
@@ -409,6 +431,11 @@ class Player {
       if (playing && playing !== video)
         playing.pause()
       playing = video
+      if (covered || video.closest('[inert]')) {
+        pausedByEgg = video
+        video.pause()
+        return
+      }
       this.root.classList.add('playing')
       this.label()
       this.rest()

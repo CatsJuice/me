@@ -13,6 +13,8 @@ export interface Egg {
   id: string
   /** What the hint at the bottom says while it plays; the general one if not given. */
   hint?: MessageKey
+  touchHint?: MessageKey
+  stillHint?: MessageKey
   start: (stage: Stage) => void | Cleanup | Promise<void | Cleanup>
 }
 

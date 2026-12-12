@@ -92,12 +92,13 @@ export function drawBeach(ctx: Ctx, prints: Ctx | null, area: BeachArea, rand: R
   const taken: Circle[] = []
   const free = (x: number, y: number, r: number): boolean => taken.every(c => Math.hypot(c.x - x, c.y - y) > c.r + r)
   const span = area.bottom - area.top
-  const size = Math.max(26, Math.min(54, span * 0.38))
+  // A narrow, tall screen can fit large umbrellas vertically but leaves no room beside the deck.
+  const size = Math.max(22, Math.min(54, span * 0.38, area.width * 0.09))
   function spot(r: number, tries = 40, top = area.top, bottom = area.bottom): { x: number, y: number } | null {
     for (let i = 0; i < tries; i++) {
       const x = r + rand() * (area.width - r * 2)
       const y = top + r * 0.6 + rand() * Math.max(1, bottom - top - r * 1.2)
-      if (free(x, y, r))
+      if (y + r < area.wrack(x) + 8 && free(x, y, r))
         return { x, y }
     }
     return null
@@ -144,26 +145,30 @@ export function drawBeach(ctx: Ctx, prints: Ctx | null, area: BeachArea, rand: R
   // Umbrellas, each with a towel or a lounger in its shade.
   const umbrellas: Umbrella[] = []
   const count = Math.max(2, Math.round(area.width / 380))
+  const palette = Math.floor(rand() * UMBRELLAS.length)
   for (let i = 0; i < count; i++) {
-    const at = spot(size * 1.35)
+    // Match the local tide line instead of lining every parasol up on the shallowest strip.
+    const r = Math.max(22, size * (0.79 + 0.21 * rand()))
+    const at = spot(r * 1.35, 60, area.top, area.bottom + size * 0.65)
     if (!at)
       continue
-    taken.push({ ...at, r: size * 1.3 })
-    const towelAngle = (rand() - 0.5) * 0.7
+    taken.push({ ...at, r: r * 1.3 })
+    const towelAngle = (rand() - 0.5) * 0.8
     const sideways = rand() < 0.5
       ? -1
       : 1
+    const tx = at.x + sideways * r * 0.66
+    const ty = at.y + r * 0.52
     if (rand() < 0.6) {
-      const tx = at.x + sideways * size * 0.45
-      const ty = at.y + size * 0.35
-      towel(ctx, tx, ty, size * 0.62, size * 1.25, towelAngle + Math.PI / 2 * (rand() < 0.5
+      towel(ctx, tx, ty, r * 0.67, r * 1.31, towelAngle + Math.PI / 2 * (rand() < 0.5
         ? 1
         : 0), TOWELS[Math.floor(rand() * TOWELS.length)]!, rand)
     }
     else {
-      lounger(ctx, at.x + sideways * size * 0.5, at.y + size * 0.25, size * 0.5, size * 1.3, towelAngle, rand)
+      lounger(ctx, tx, ty, r * 0.56, r * 1.34, towelAngle, rand)
     }
-    umbrellas.push(umbrella(ctx, at.x, at.y, size, UMBRELLAS[i % UMBRELLAS.length]!, rand() * Math.PI, dpr))
+    const colors = UMBRELLAS[(i + palette) % UMBRELLAS.length]!
+    umbrellas.push(umbrella(ctx, at.x, at.y, r, colors, rand() * Math.PI, dpr))
   }
 
   // A towel or two out in the sun.
@@ -185,7 +190,7 @@ export function drawBeach(ctx: Ctx, prints: Ctx | null, area: BeachArea, rand: R
       vx: 0,
       vy: 0,
       vz: 0,
-      r: size * 0.2,
+      r: Math.max(8, size * 0.2),
       turn: rand() * Math.PI * 2,
     }
   }
@@ -283,31 +288,44 @@ export function drawBeach(ctx: Ctx, prints: Ctx | null, area: BeachArea, rand: R
 
 export { duneToe }
 
-/**
- * An umbrella: its pole's shadow goes down now, on the sand; the canopy and its shadow come back
- * as sprites, for {@link drawUmbrella} to draw (and shake) live.
- */
+// Height of the canopy hem above the ground, in radii. Its crown sits higher on the pole.
+const HEM = 0.97
+const PAD = 0.28
+
+/** Bake the cloth and its exact projected outline once. Both rock when the pole is knocked. */
 function umbrella(ctx: Ctx, x: number, y: number, r: number, colors: [string, string], spin: number, dpr: number): Umbrella {
+  // Diffuse occlusion beneath the shade, and a narrower line from the pole to the crown.
+  const pole = r * (HEM + 0.39)
+  const soft = ctx.createRadialGradient(x, y, 0, x, y, r * 1.42)
+  soft.addColorStop(0, 'rgba(64, 38, 22, .24)')
+  soft.addColorStop(1, 'rgba(64, 38, 22, 0)')
   ctx.save()
-  ctx.strokeStyle = 'rgba(70, 48, 22, 0.28)'
-  ctx.lineWidth = 2.5
-  ctx.filter = 'blur(1px)'
+  ctx.fillStyle = soft
+  ctx.fillRect(x - r * 1.5, y - r * 1.5, 3 * r, 3 * r)
+  ctx.strokeStyle = 'rgba(48, 39, 33, .3)'
+  ctx.lineWidth = Math.max(1, r * 0.04)
+  ctx.filter = `blur(${dpr}px)`
   ctx.beginPath()
   ctx.moveTo(x, y)
-  ctx.lineTo(x + SUN.x * r * 1.4, y + SUN.y * r * 1.4)
+  ctx.lineTo(x + SUN.x * pole, y + SUN.y * pole)
   ctx.stroke()
   ctx.restore()
 
-  const pad = r * 0.3
-  const shade = sprite((r + pad) * 2, (r + pad) * 2, dpr)
-  shade.ctx.filter = `blur(${(r * 0.12).toFixed(1)}px)`
-  shade.ctx.fillStyle = 'rgb(70, 48, 22)'
-  shade.ctx.beginPath()
-  canopyPath(shade.ctx, r + pad, r + pad, r, spin)
-  shade.ctx.fill()
-
   const canopy = sprite(r * 2 + 4, r * 2 + 4, dpr)
-  drawCanopy(canopy.ctx, r + 2, r + 2, r, colors, spin)
+  drawCanopy(canopy.ctx, r, colors, spin)
+  const h = r * (1 + PAD)
+  const shade = sprite(h * 2, h * 2, dpr)
+  const g = shade.ctx
+  // Light through the dyed panels tints the sand. The cream panels let a little more through.
+  g.filter = `blur(${(r * dpr * 0.07).toFixed(1)}px)`
+  g.drawImage(canopy.canvas, h - r - 2, h - r - 2, r * 2 + 4, r * 2 + 4)
+  g.filter = 'none'
+  g.globalCompositeOperation = 'source-atop'
+  const penumbra = g.createRadialGradient(h, h, 0, h, h, r)
+  penumbra.addColorStop(0, 'rgba(33, 26, 34, .91)')
+  penumbra.addColorStop(1, 'rgba(62, 53, 53, .74)')
+  g.fillStyle = penumbra
+  g.fillRect(0, 0, 2 * h, 2 * h)
   return {
     x,
     y,
@@ -337,83 +355,128 @@ export function drawUmbrella(ctx: Ctx, u: Umbrella, dt: number): void {
   // The canopy tips off its pole: it slides that way, turns a little, and dips (a touch smaller).
   const ox = Math.cos(u.dir) * wob * u.r * 0.12
   const oy = Math.sin(u.dir) * wob * u.r * 0.12
-  const h = u.r * 1.4
-  const pad = u.r * 0.3
+  const h = u.r * HEM
+  const extent = u.r * (1 + PAD)
+  const scale = 1 - wob * wob * 0.05
   ctx.save()
-  ctx.globalAlpha = 0.32
-  ctx.drawImage(u.shade, u.x + SUN.x * h + ox * 1.6 - u.r - pad, u.y + SUN.y * h + oy * 1.6 - u.r - pad, (u.r + pad) * 2, (u.r + pad) * 2)
+  ctx.translate(u.x + SUN.x * h + ox, u.y + SUN.y * h + oy)
+  ctx.rotate(wob * 0.16)
+  ctx.scale(scale, scale)
+  ctx.globalAlpha = 0.39
+  ctx.drawImage(u.shade, -extent, -extent, extent * 2, extent * 2)
   ctx.restore()
   ctx.save()
   ctx.translate(u.x + ox, u.y + oy)
-  ctx.rotate(wob * 0.22)
-  const s = 1 - Math.abs(wob) * 0.04
-  ctx.scale(s, s)
+  ctx.rotate(wob * 0.16)
+  ctx.scale(scale, scale)
   ctx.drawImage(u.canopy, -u.r - 2, -u.r - 2, u.r * 2 + 4, u.r * 2 + 4)
   ctx.restore()
 }
 
-function canopyPath(ctx: Ctx, x: number, y: number, r: number, spin: number): void {
-  const ribs = 8
-  for (let i = 0; i <= ribs; i++) {
-    const t0 = spin + (i / ribs) * Math.PI * 2
-    const t1 = spin + ((i + 1) / ribs) * Math.PI * 2
-    if (i === 0)
-      ctx.moveTo(x + Math.cos(t0) * r, y + Math.sin(t0) * r)
-    if (i < ribs) {
-      const mid = (t0 + t1) / 2
-      ctx.quadraticCurveTo(x + Math.cos(mid) * r * 0.9, y + Math.sin(mid) * r * 0.9, x + Math.cos(t1) * r, y + Math.sin(t1) * r)
-    }
+/** The cloth droops between taut ribs. Each panel has a lit shoulder and a shadowed fold. */
+function drawCanopy(ctx: Ctx, r: number, [a, b]: [string, string], spin: number): void {
+  const ribs = r > 48
+    ? 10
+    : 8
+  const half = Math.PI / ribs
+  const dx = r * Math.cos(half)
+  const dy = r * Math.sin(half)
+  ctx.translate(r + 2, r + 2)
+  // A scalloped edge where the fabric sags between each pair of rib tips.
+  const rim = (): void => {
+    ctx.moveTo(dx, -dy)
+    ctx.bezierCurveTo(dx - r * 0.065, -dy * 0.7, dx - r * 0.065, dy * 0.7, dx, dy)
   }
-  ctx.closePath()
-}
-
-function drawCanopy(ctx: Ctx, x: number, y: number, r: number, [a, b]: [string, string], spin: number): void {
-  const ribs = 8
-  // Panels, each lit by how it faces the sun (the canopy is a shallow cone).
+  const falloff = ctx.createRadialGradient(-r * 0.19, -r * 0.25, 0, 0, 0, r)
+  falloff.addColorStop(0, 'rgba(255, 246, 215, .19)')
+  falloff.addColorStop(0.49, 'rgba(255, 245, 232, 0)')
+  falloff.addColorStop(0.84, 'rgba(66, 33, 25, .08)')
+  falloff.addColorStop(1, 'rgba(35, 25, 38, .32)')
   for (let i = 0; i < ribs; i++) {
-    const t0 = spin + (i / ribs) * Math.PI * 2
-    const t1 = spin + ((i + 1) / ribs) * Math.PI * 2
-    const mid = (t0 + t1) / 2
-    const lit = 0.84 + 0.22 * -(Math.cos(mid) * 0.55 + Math.sin(mid) * 0.8)
+    const mid = spin + (i * 2 + 1) * half
+    const lit = -Math.cos(mid) * SUN.x - Math.sin(mid) * SUN.y
+    const cross = Math.sin(mid) * SUN.x - Math.cos(mid) * SUN.y
+    ctx.save()
+    ctx.rotate(mid)
     ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x + Math.cos(t0) * r, y + Math.sin(t0) * r)
-    ctx.quadraticCurveTo(x + Math.cos(mid) * r * 0.9, y + Math.sin(mid) * r * 0.9, x + Math.cos(t1) * r, y + Math.sin(t1) * r)
+    rim()
+    ctx.lineTo(0, 0)
     ctx.closePath()
     ctx.fillStyle = i % 2
       ? b
       : a
     ctx.fill()
-    ctx.fillStyle = lit > 1
-      ? `rgba(255, 255, 255, ${(lit - 1) * 1.4})`
-      : `rgba(40, 20, 0, ${(1 - lit) * 1.2})`
+    // Radial folds converge at the crown. Reverse the light across the fold on the far side.
+    const fold = ctx.createConicGradient(-half, 0, 0)
+    const light = (u: number, v: number): void => {
+      const shade = lit * 0.21 - 0.085 + v
+      fold.addColorStop(u / ribs, shade > 0
+        ? `rgba(255, 249, 218, ${shade})`
+        : `rgba(48, 26, 34, ${-shade})`)
+    }
+    light(0, 0.12)
+    light(0.07, cross * 0.21 - 0.06)
+    light(0.31, cross * 0.06)
+    light(0.52, 0.04)
+    light(0.88, -cross * 0.13)
+    light(0.97, -cross * 0.21 - 0.14)
+    light(1, 0.13)
+    ctx.fillStyle = fold
     ctx.fill()
-  }
-  // Ribs, a soft dome of light, the tip.
-  ctx.strokeStyle = 'rgba(60, 40, 30, 0.22)'
-  ctx.lineWidth = 1
-  for (let i = 0; i < ribs; i++) {
-    const t = spin + (i / ribs) * Math.PI * 2
+    ctx.fillStyle = falloff
+    ctx.fill()
+    // Short tension creases, tapering as they approach the crown.
+    for (const side of [-1, 1]) {
+      const into = 0.6 + 0.14 * Math.sin(7 * mid + side)
+      ctx.beginPath()
+      ctx.moveTo(dx * 0.98, side * dy * 0.95)
+      ctx.quadraticCurveTo(dx * 0.84, side * dy * 0.61, dx * into, side * dy * into * 0.65)
+      ctx.lineTo(dx * 0.85, side * dy * 0.68)
+      ctx.closePath()
+      ctx.fillStyle = side * cross > 0
+        ? 'rgba(83, 29, 20, .11)'
+        : 'rgba(255, 241, 206, .2)'
+      ctx.fill()
+    }
+    // A rolled hem and its stitching, inside the silhouette. A raised rib catches the sun.
     ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x + Math.cos(t) * r, y + Math.sin(t) * r)
+    rim()
+    ctx.strokeStyle = 'rgba(56, 32, 30, .29)'
+    ctx.lineWidth = r * 0.033
     ctx.stroke()
+    ctx.scale(0.98, 0.98)
+    ctx.beginPath()
+    rim()
+    ctx.strokeStyle = 'rgba(255, 240, 205, .67)'
+    ctx.lineWidth = r * 0.028
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(dx, -dy)
+    ctx.strokeStyle = 'rgba(255, 247, 226, .39)'
+    ctx.lineWidth = r * 0.017
+    ctx.stroke()
+    ctx.scale(0.96, 0.96)
+    ctx.beginPath()
+    rim()
+    ctx.setLineDash([r * 0.028, r * 0.016])
+    ctx.strokeStyle = 'rgba(255, 242, 218, .75)'
+    ctx.lineWidth = r * 0.011
+    ctx.stroke()
+    ctx.restore()
   }
-  const dome = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 0, x, y, r)
-  dome.addColorStop(0, 'rgba(255, 255, 255, 0.22)')
-  dome.addColorStop(0.6, 'rgba(255, 255, 255, 0)')
-  dome.addColorStop(1, 'rgba(0, 0, 0, 0.12)')
-  ctx.fillStyle = dome
+  // The raised cap shades the seams and casts a short shadow onto the fabric.
+  ctx.fillStyle = 'rgba(42, 21, 20, .38)'
   ctx.beginPath()
-  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.ellipse(r * 0.042, r * 0.06, r * 0.105, r * 0.068, 0.96, 0, Math.PI * 2)
   ctx.fill()
-  ctx.fillStyle = '#efe8dc'
+  const cap = ctx.createRadialGradient(-r * 0.028, -r * 0.034, 0, 0, 0, r * 0.08)
+  cap.addColorStop(0, '#fffef1')
+  cap.addColorStop(0.62, '#f6e9cf')
+  cap.addColorStop(1, '#938279')
+  ctx.fillStyle = cap
   ctx.beginPath()
-  ctx.arc(x, y, r * 0.07, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)'
-  ctx.beginPath()
-  ctx.arc(x + 1, y + 1, r * 0.035, 0, Math.PI * 2)
+  ctx.arc(0, 0, r * 0.08, 0, Math.PI * 2)
   ctx.fill()
 }
 
@@ -433,16 +496,21 @@ function towel(ctx: Ctx, x: number, y: number, w: number, h: number, angle: numb
   // Folds and rumples.
   for (let i = 0; i < 4; i++) {
     const fy = -h / 2 + rand() * h
-    const g = ctx.createLinearGradient(0, fy - 6, 0, fy + 6)
+    const g = ctx.createLinearGradient(0, fy - 6, Math.sin(i * 8 + angle) * 3.5, fy + 6)
     g.addColorStop(0, 'rgba(0, 0, 0, 0)')
     g.addColorStop(0.5, `rgba(0, 0, 0, ${0.06 + rand() * 0.06})`)
     g.addColorStop(0.55, 'rgba(255, 255, 255, 0.1)')
     g.addColorStop(1, 'rgba(255, 255, 255, 0)')
     ctx.fillStyle = g
-    ctx.fillRect(-w / 2, fy - 6, w, 12)
+    ctx.fillRect(-w / 2, fy - 12, w, 24)
   }
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)'
-  ctx.fillRect(-w / 2, -h / 2, w / 2, h)
+  // Woven selvage at the edges, a few raised threads along the length.
+  ctx.fillStyle = 'rgba(255, 252, 222, 0.13)'
+  for (let fx = -w / 2; fx < w / 2; fx += 1.7)
+    ctx.fillRect(fx, -h / 2, 0.52, h)
+  ctx.strokeStyle = 'rgba(58, 27, 12, .15)'
+  ctx.lineWidth = 0.75
+  ctx.strokeRect(-w / 2 + 1.5, -h / 2 + 1.5, w - 3, h - 3)
   ctx.restore()
   // Fringe at the ends.
   ctx.save()
@@ -532,7 +600,20 @@ function surfboard(ctx: Ctx, x: number, y: number, len: number, angle: number): 
 }
 
 function bucket(ctx: Ctx, x: number, y: number, r: number, angle: number): void {
-  shadow(ctx, r * 1.8, r * 0.3, 0.3, () => ctx.arc(x, y, r, 0, Math.PI * 2))
+  // The bucket's base touches the sand. The sides connect it to the rim's cast shadow.
+  const height = r * 1.55
+  const sx = x + height * SUN.x
+  const sy = y + height * SUN.y
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.lineWidth = r * 1.9
+  ctx.strokeStyle = 'rgba(49, 34, 29, .29)'
+  ctx.filter = `blur(${(r * 0.23).toFixed(1)}px)`
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(sx, sy)
+  ctx.stroke()
+  ctx.restore()
   ctx.fillStyle = '#e8543f'
   ctx.beginPath()
   ctx.arc(x, y, r, 0, Math.PI * 2)
@@ -706,19 +787,27 @@ export function print(ctx: Ctx, x: number, y: number, s: number, angle: number, 
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(angle)
+  // Sun-facing rim of the impression. Its orientation stays fixed as the walker turns.
+  const relief = Math.min(1.4, s * 0.24)
+  const ox = relief * (SUN.x * Math.cos(angle) + SUN.y * Math.sin(angle))
+  const oy = relief * (SUN.y * Math.cos(angle) - SUN.x * Math.sin(angle))
   const shape = (): void => {
-    ctx.ellipse(0, -s * 0.25, s * 0.4, s * 0.62, 0, 0, Math.PI * 2)
+    ctx.beginPath()
+    ctx.ellipse(0, -s * 0.26, s * 0.4, s * 0.52, 0, 0, Math.PI * 2)
     ctx.moveTo(s * 0.32, s * 0.55)
     ctx.ellipse(0, s * 0.55, s * 0.32, s * 0.4, 0, 0, Math.PI * 2)
+    for (let i = -1; i <= 1; i++) {
+      ctx.moveTo(s * i * 0.23, -s * 0.91)
+      ctx.arc(s * i * 0.23, -s * 0.91, s * 0.105, 0, Math.PI * 2)
+    }
   }
-  ctx.filter = 'blur(0.6px)'
-  ctx.fillStyle = `rgba(110, 82, 45, ${0.2 * crisp})`
-  ctx.beginPath()
+  ctx.filter = 'blur(0.52px)'
+  ctx.translate(ox, oy)
+  ctx.fillStyle = `rgba(255, 245, 225, ${0.24 * crisp})`
   shape()
   ctx.fill()
-  ctx.translate(0.8, 1.1)
-  ctx.fillStyle = `rgba(255, 245, 225, ${0.18 * crisp})`
-  ctx.beginPath()
+  ctx.translate(-ox, -oy)
+  ctx.fillStyle = `rgba(93, 65, 38, ${0.27 * crisp})`
   shape()
   ctx.fill()
   ctx.restore()
@@ -829,10 +918,12 @@ function cooler(ctx: Ctx, x: number, y: number, s: number, angle: number): void 
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(angle)
-  shadow(ctx, s * 0.9, 2.5, 0.3, () => ctx.roundRect(-w / 2, -h / 2, w, h, s * 0.15))
+  const outline = (): void => ctx.roundRect(-w / 2, -h / 2, w, h, s * 0.15)
+  shadow(ctx, s * 0.72, 2, 0.23, outline)
+  shadow(ctx, s * 0.24, 1.4, 0.24, outline)
   ctx.fillStyle = '#2f7fc1'
   ctx.beginPath()
-  ctx.roundRect(-w / 2, -h / 2, w, h, s * 0.15)
+  outline()
   ctx.fill()
   ctx.fillStyle = '#f4f1ea'
   ctx.beginPath()

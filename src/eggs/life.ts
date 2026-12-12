@@ -19,6 +19,7 @@ export interface Ground {
   edge: (x: number) => number
   /** How fast the water's edge is moving up the sand (negative: back down), px/s. */
   swash: (x: number) => number
+  disturb: (x: number, y: number, power: number) => void
 }
 
 // ———————————————————————————————————————— footprints
@@ -99,6 +100,8 @@ export function moveBall(ball: Ball, dt: number, ground: Ground, solids: Rect[],
   if (ball.z <= 0) {
     ball.z = 0
     if (afloat) {
+      if (ball.vz < -90)
+        ground.disturb(ball.x, ball.y, Math.min(1, -ball.vz / 360))
       ball.vz = 0
     }
     else {
@@ -593,14 +596,19 @@ export function movePeople(
     p.phase += (v * dt) / (p.s * 0.55) * Math.PI
     if (Math.floor(p.phase / Math.PI) !== before) {
       p.left = !p.left
-      if (p.lift < 1 && !wet && p.alpha > 0.5) {
+      if (p.lift < 1 && p.alpha > 0.5) {
         const side = p.left
           ? -1
           : 1
         const fx = p.x + Math.cos(p.heading + Math.PI / 2) * side * p.s * 0.13
         const fy = p.y + Math.sin(p.heading + Math.PI / 2) * side * p.s * 0.13
-        const damp = Math.min(1, Math.max(0.4, 1 - (ground.shore(p.x) - 60 - p.y) / 120))
-        prints.stamp(fx, fy, p.s * 0.2, p.heading + Math.PI / 2, damp)
+        if (wet) {
+          ground.disturb(fx, fy, 0.28)
+        }
+        else {
+          const damp = Math.min(1, Math.max(0.4, 1 - (ground.shore(p.x) - 60 - p.y) / 120))
+          prints.stamp(fx, fy, p.s * 0.2, p.heading + Math.PI / 2, damp)
+        }
       }
     }
     // Reached the ball: kick it on, out along the beach.

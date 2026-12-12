@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { HorizontalTiltShiftShader } from 'three/examples/jsm/shaders/HorizontalTiltShiftShader.js'
 import { VerticalTiltShiftShader } from 'three/examples/jsm/shaders/VerticalTiltShiftShader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { snapshot } from './snapshot'
+import { snapshots } from './snapshot'
 
 /**
  * A card city. The page is a town plan seen from straight above: each card is a plot, lying on it.
@@ -381,6 +381,7 @@ interface Building {
   standing: number
   wall: THREE.MeshStandardMaterial
   seed: { value: number }
+  pulse: { value: number }
   height: number
   delay: number
   /** How far up it is, 0 flat to 1 (more while it overshoots). */
@@ -395,6 +396,9 @@ interface Car {
   dir: 1 | -1
   s: number
   speed: number
+  cruise: number
+  ahead?: Car
+  stops: { s: number, phase: number }[]
   color: THREE.Color
 }
 
@@ -414,8 +418,12 @@ const CAR_COLORS = [
 const city: Egg = {
   id: 'city',
   hint: 'eggHintCity',
+  touchHint: 'eggHintTouchCity',
   async start(stage) {
     const { width: W, height: H } = stage
+    let time = 0
+    let warmed = false
+    const tmp = new THREE.Color()
     const U = TUNE.unit
     const pieces = stage.pieces(['card', 'text'])
     const plots = pieces.filter(p => p.kind === 'card' || p.el.matches('.job'))
@@ -426,10 +434,9 @@ const city: Egg = {
         : [250, 249, 246])
 
     // ———— Snapshots: the roofs and the painted signs ————
-    const pr = Math.min(2, devicePixelRatio || 1)
+    const pr = Math.min(stage.maxDpr, devicePixelRatio || 1)
     // (kept from the last egg that took them, when the card still looks the same)
-    const shoot = (p: Piece): Promise<HTMLCanvasElement | null> => snapshot(p.el)
-    const shots = await Promise.all(pieces.map(shoot))
+    const shots = await snapshots(pieces, stage.signal)
     if (stage.ended)
       return
     const shotOf = new Map(pieces.map((p, i) => [p, shots[i]!]))
@@ -445,22 +452,23 @@ const city: Egg = {
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;z-index:70;opacity:0;transition:opacity 0.3s ease;touch-action:none;`
     document.body.append(canvas)
+    stage.signal.addEventListener('abort', () => canvas.remove(), { once: true })
 
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
     }
     catch {
-      canvas.remove()
-      return
+      return stage.end()
     }
-    const ratio = Math.min(devicePixelRatio || 1, 2)
+    const low = stage.maxDpr === 1
+    let ratio = pr
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     // no tone mapping: seen from above at first, it has to be the page, colour for colour
     renderer.toneMapping = THREE.NoToneMapping
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
 
     const scene = new THREE.Scene()
     const textures: THREE.Texture[] = []
@@ -498,20 +506,26 @@ const city: Egg = {
     }
     aim(-Math.PI / 2, 0, 1)
 
-    const composer = new EffectComposer(renderer)
-    composer.setPixelRatio(ratio)
-    composer.setSize(W, H)
-    composer.addPass(new RenderPass(scene, camera))
-    const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0, 0.35, 0.92)
-    composer.addPass(bloom)
+    // Half-float postprocessing targets aren't available on every WebGL2 device.
+    const composer = !low && renderer.extensions.has('EXT_color_buffer_float')
+      ? new EffectComposer(renderer)
+      : null
+    const bloom = composer
+      ? new UnrealBloomPass(new THREE.Vector2(W, H), 0, 0.35, 0.92)
+      : null
     const shift: ShaderPass[] = []
-    for (const shader of [HorizontalTiltShiftShader, VerticalTiltShiftShader]) {
-      const pass = new ShaderPass(shader)
-      pass.uniforms.r!.value = 0.5
-      shift.push(pass)
-      composer.addPass(pass)
+    if (composer && bloom) {
+      composer.addPass(new RenderPass(scene, camera))
+      composer.addPass(bloom)
+      bloom.setSize(W * 0.8, H * 0.8)
+      for (const shader of [HorizontalTiltShiftShader, VerticalTiltShiftShader]) {
+        const pass = new ShaderPass(shader)
+        pass.uniforms.r!.value = 0.5
+        shift.push(pass)
+        composer.addPass(pass)
+      }
+      composer.addPass(new OutputPass())
     }
-    composer.addPass(new OutputPass())
 
     // ———— Light ————
     const sky = new THREE.HemisphereLight(0xFFFFFF, 0x808080, 1.6)
@@ -523,7 +537,10 @@ const city: Egg = {
     sun.shadow.camera.right = sun.shadow.camera.top = reach
     sun.shadow.camera.near = 1
     sun.shadow.camera.far = 80
-    sun.shadow.mapSize.set(2048, 2048)
+    const shadowSize = stage.maxDpr < 2
+      ? 1024
+      : 2048
+    sun.shadow.mapSize.set(shadowSize, shadowSize)
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.01
     sun.target.position.copy(mid)
@@ -560,7 +577,7 @@ const city: Egg = {
     })
     const buildings: Building[] = []
     /** Walls with the facade on them, whose windows light up as night comes (`seed` shuffles which). */
-    function windowed(color: THREE.Color, seed: { value: number }): THREE.MeshStandardMaterial {
+    function windowed(color: THREE.Color, seed: { value: number }, pulse: { value: number }, height: number): THREE.MeshStandardMaterial {
       const wall = new THREE.MeshStandardMaterial({
         color,
         map: look,
@@ -570,23 +587,39 @@ const city: Egg = {
         metalness: 0,
       })
       wall.onBeforeCompile = (shader) => {
+        shader.uniforms.uPulse = pulse
+        shader.uniforms.uHeight = { value: height }
         shader.uniforms.uNight = night
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uHeight;\nvarying float vFloor;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFloor = position.y / uHeight;')
         shader.uniforms.uSeed = seed
         shader.uniforms.uWarm = warm
         shader.uniforms.uCool = cool
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uSeed;\nuniform vec3 uWarm;\nuniform vec3 uCool;')
+          .replace('#include <common>', '#include <common>\nvarying float vFloor;\nuniform float uPulse;\nuniform float uNight;\nuniform float uSeed;\nuniform vec3 uWarm;\nuniform vec3 uCool;')
           .replace('#include <emissivemap_fragment>', `
             vec4 wr = texture2D( emissiveMap, vEmissiveMapUv );
             float rank = fract( wr.r + uSeed );
             totalEmissiveRadiance = mix( uWarm, uCool, wr.b ) * wr.g * step( rank + 0.15, uNight * 0.72 );
+            totalEmissiveRadiance += uWarm * wr.g * 1.65 * (1.0 - smoothstep(0.06, 0.27, abs(vFloor - uPulse)));
           `)
       }
       return wall
     }
     const footprints: Rect[] = []
     const far = Math.hypot(W, H) / 2
-    for (const p of plots) {
+    // Read the whole row of swatches in one pass, avoiding a GPU readback for every roof.
+    const [, swatches] = canvas2d(plots.length, 1)
+    swatches.fillStyle = `rgb(${page.join(',')})`
+    swatches.fillRect(0, 0, plots.length, 1)
+    plots.forEach((p, i) => {
+      const shot = shotOf.get(p)
+      if (shot)
+        swatches.drawImage(shot, i, 0, 1, 1)
+    })
+    const colors = swatches.getImageData(0, 0, swatches.canvas.width, 1).data
+    for (const [i, p] of plots.entries()) {
       const el = p.el
       const surface = el.querySelector<HTMLElement>('.toy, .app, .post') ?? el
       const cs = getComputedStyle(surface)
@@ -606,11 +639,7 @@ const city: Egg = {
       if (shot)
         rctx.drawImage(shot, 0, 0, rc.width, rc.height)
       // what the walls are made of: the roof's own average colour, toned down
-      const [, one] = canvas2d(1, 1)
-      one.drawImage(rc, 0, 0, 1, 1)
-      const avg = [
-        ...one.getImageData(0, 0, 1, 1).data.slice(0, 3),
-      ] as RGB
+      const avg: RGB = [colors[i * 4]!, colors[i * 4 + 1]!, colors[i * 4 + 2]!]
       const wallColor = mix(mix(avg, [180, 178, 172], 0.45), [0, 0, 0], stage.dark
         ? 0.25
         : 0.08)
@@ -630,7 +659,8 @@ const city: Egg = {
       const seed = {
         value: rand(),
       }
-      const wall = windowed(srgb(new THREE.Color(), wallColor), seed)
+      const pulse = { value: -1 }
+      const wall = windowed(srgb(new THREE.Color(), wallColor), seed, pulse, tall)
       const mesh = new THREE.Mesh(slab(w / U, h / U, radius, tall), [roof, wall])
       mesh.position.set(p.home.x / U, 0, p.home.y / U)
       mesh.scale.set(1, FLAT / tall, 1)
@@ -648,7 +678,9 @@ const city: Egg = {
       const board = new THREE.Group()
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(bw, bd).translate(0, bd / 2, 0), face)
       const backing = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.98, bd * 0.98, 0.014).translate(0, bd / 2, -0.009), boardMat)
-      backing.castShadow = true
+      // The panel and backing overlap. Only one needs to cast the sign's shadow.
+      face.shadowSide = THREE.DoubleSide
+      panel.castShadow = true
       const legs = new THREE.Mesh(mergeGeometries([
         new THREE.BoxGeometry(0.014, 1, 0.014).translate(-bw * 0.3, -0.5, -0.009),
         new THREE.BoxGeometry(0.014, 1, 0.014).translate(bw * 0.3, -0.5, -0.009),
@@ -678,6 +710,7 @@ const city: Egg = {
           : 0.8,
         wall,
         seed,
+        pulse,
         height: tall,
         delay: TUNE.rise[0] + away * TUNE.rise[2] * 0.7 + rand() * TUNE.rise[2] * 0.3,
         up: 0,
@@ -796,6 +829,26 @@ const city: Egg = {
     const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.006, 0.008, 0.16, 5).translate(0, 0.08, 0), poleMat, lampSpots.length)
     const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.018, 8, 6).translate(0, 0.165, 0), headMat, lampSpots.length)
     const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34, 0.34).rotateX(-Math.PI / 2).translate(0, 0.006, 0), poolMat, lampSpots.length)
+    // A tap runs up the floors, then spills out onto the nearest street lights.
+    const lampAt = new Float32Array(lampSpots.length).fill(-10)
+    const white = new THREE.Color(1, 1, 1)
+    for (let i = 0; i < lampSpots.length; i++) {
+      heads.setColorAt(i, white)
+      pools.setColorAt(i, white)
+    }
+    let lastPulse = -10
+    function pulseLamps(): void {
+      if (time > lastPulse + 1.75)
+        return
+      lampSpots.forEach((_, i) => {
+        const phase = clamp((time - lampAt[i]!) / 0.85, 0, 1)
+        const pulse = Math.sin(phase * Math.PI) ** 2
+        heads.setColorAt(i, tmp.setRGB(1 + pulse * 6, 1 + pulse * 4, 1 + pulse))
+        pools.setColorAt(i, tmp.setScalar(1 + pulse * 2.6))
+      })
+      if (heads.instanceColor && pools.instanceColor)
+        heads.instanceColor.needsUpdate = pools.instanceColor.needsUpdate = true
+    }
     const mtx = new THREE.Matrix4()
     // Lamps and trees come up out of the ground with the town, each in its own time.
     interface Prop { at: THREE.Vector3, turn: THREE.Quaternion, size: THREE.Vector3, lag: number }
@@ -926,7 +979,7 @@ const city: Egg = {
     /** The blocks, one mesh per colour and band, each band coming up a little after the last. */
     const blocks: { mesh: THREE.Mesh, band: number }[] = []
     SHADES.forEach((shade, i) => {
-      const wall = windowed(srgb(new THREE.Color(), shade), { value: i * 0.27 })
+      const wall = windowed(srgb(new THREE.Color(), shade), { value: i * 0.27 }, { value: -1 }, 1)
       for (let band = 0; band < BANDS; band++) {
         const geos = blockGeos[i]!.filter((_, j) => blockBand[i]![j] === band)
         if (!geos.length)
@@ -979,17 +1032,36 @@ const city: Egg = {
       const rand = rng(11)
       for (const l of lanes) {
         const n = Math.round((l.to - l.from) / TUNE.spacing * (0.5 + rand()))
+        const junctions = lanes.filter(j => j.across !== l.across && j.at > l.from && j.at < l.to && l.at >= j.from && l.at <= j.to)
+        const offset = rand()
+        const line: Car[] = []
         for (let i = 0; i < n; i++) {
-          cars.push({
+          const dir = rand() < 0.5
+            ? 1
+            : -1
+          const cruise = TUNE.speed[0] + rand() * (TUNE.speed[1] - TUNE.speed[0])
+          line.push({
             lane: l,
-            dir: rand() < 0.5
-              ? 1
-              : -1,
-            s: rand() * (l.to - l.from),
-            speed: TUNE.speed[0] + rand() * (TUNE.speed[1] - TUNE.speed[0]),
+            dir,
+            s: (i + offset) * (l.to - l.from) / n,
+            speed: cruise,
+            cruise,
+            stops: junctions.map(j => ({
+              s: (dir > 0
+                ? j.at - l.from
+                : l.to - j.at) - 19,
+              // Both streets use the same clock. A short all-red interval clears the crossing.
+              phase: ((l.at + j.at) * 0.047 + (l.across ? 0 : 4)) % 8,
+            })).filter(stop => stop.s >= 0),
             color: new THREE.Color(CAR_COLORS[Math.floor(rand() * CAR_COLORS.length)]!),
           })
         }
+        for (const dir of [-1, 1]) {
+          const lane = line.filter(c => c.dir === dir)
+          if (lane.length > 1)
+            lane.forEach((car, i) => { car.ahead = lane[(i + 1) % lane.length] })
+        }
+        cars.push(...line)
       }
     }
     // one car, built along +x on the origin; every part shares the car's matrix
@@ -1021,7 +1093,9 @@ const city: Egg = {
       new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34, 0.16).rotateX(-Math.PI / 2).translate(0.24, 0.007, 0), beamMat, N),
     ]
     cars.forEach((c, i) => parts[0]!.setColorAt(i, c.color))
-    parts[0]!.castShadow = true
+    const brakes = parts[3]!
+    cars.forEach((_, i) => brakes.setColorAt(i, white))
+    // Keep the shadow atlas static once the town and its lighting have settled.
     for (const part of parts) {
       part.frustumCulled = false
       scene.add(part)
@@ -1033,7 +1107,19 @@ const city: Egg = {
     function drive(step: number, show: number): void {
       cars.forEach((c, i) => {
         const len = c.lane.to - c.lane.from
-        c.s = (c.s + c.speed * step) % len
+        let gap = len
+        if (c.ahead)
+          gap = Math.max(0, (c.ahead.s - c.s + len) % len - 20)
+        for (const stop of c.stops) {
+          if ((time + stop.phase) % 8 > 3.28)
+            gap = Math.min(gap, (stop.s - c.s + len) % len)
+        }
+        const speed = Math.min(c.cruise, Math.sqrt(2 * 85 * gap))
+        c.speed = Math.min(speed, c.speed + 46 * step)
+        brakes.setColorAt(i, tmp.setScalar(c.speed < c.cruise * 0.94
+          ? 3.5
+          : 1))
+        c.s = (c.s + Math.min(c.speed * step, gap)) % len
         const s = c.dir > 0
           ? c.lane.from + c.s
           : c.lane.to - c.s
@@ -1065,16 +1151,16 @@ const city: Egg = {
         for (const part of parts)
           part.setMatrixAt(i, mtx)
       })
+      if (brakes.instanceColor)
+        brakes.instanceColor.needsUpdate = true
       for (const part of parts)
         part.instanceMatrix.needsUpdate = true
     }
 
-    let time = 0
     let build = 0
     let leaving = false
 
     // ———— Day into night ————
-    const tmp = new THREE.Color()
     const DUSK_GROUND = mix(page, [214, 140, 96], 0.28)
     const NIGHT_GROUND: RGB = [17, 20, 31]
     const sunDay = new THREE.Vector3(-3, 12, -5)
@@ -1114,7 +1200,12 @@ const city: Egg = {
       frontMat.color.setRGB(0.9 + 1.8 * lit, 0.86 + 1.6 * lit, 0.75 + 1.2 * lit)
       rearMat.color.setRGB(0.7 + 2 * lit, 0.1 + 0.2 * lit, 0.06 + 0.1 * lit)
       beamMat.opacity = 0.42 * lit
-      bloom.strength = 0.5 * smooth(0.4, 1, n)
+      if (bloom) {
+        bloom.strength = 0.5 * smooth(0.4, 1, n)
+        bloom.enabled = bloom.strength > 0 || (!warmed && n > 0.32)
+        if (bloom.enabled)
+          warmed = true
+      }
     }
 
     // ———— Pointer: lean toward it, focus where it is; click a building to bounce it ————
@@ -1132,6 +1223,8 @@ const city: Egg = {
       return buildings.find(b => b.mesh === m || b.board.children.includes(m as THREE.Object3D))
     }
     stage.on(window, 'pointermove', (e) => {
+      if (stage.reduced || leaving)
+        return
       lean.tx = clamp(e.clientX / W * 2 - 1, -1, 1)
       lean.ty = clamp(e.clientY / H * 2 - 1, -1, 1)
       focus.to = clamp(1 - e.clientY / H, 0, 1)
@@ -1149,15 +1242,20 @@ const city: Egg = {
       const b = hit(e)
       if (!b)
         return
-      b.kick = 1
-      b.kickAt = time
+      b.kick = stage.reduced ? 0 : 1
+      lastPulse = b.kickAt = time
+      lampSpots.forEach((lamp, i) => {
+        const d = Math.hypot(lamp.x - b.plot.x, lamp.z - b.plot.z)
+        if (d < 1.9)
+          lampAt[i] = time + 0.25 + d * 0.24
+      })
       // and every window in it changes its mind
       b.seed.value = Math.random()
     }, { signal: stage.signal })
 
     // ———— Running ————
     let exitAt = 0
-    let from = {
+    const from = {
       tilt: 0,
       night: 0,
       build: 0,
@@ -1165,25 +1263,36 @@ const city: Egg = {
     }
     let finish: (() => void) | null = null
     let freed = false
+    let pressure = 0
 
+    const yawScale = Math.min(1, W / (H * 1.1))
     function view(tilt: number): void {
       const k = easeInOut(tilt)
       aim(
         -Math.PI / 2 + (Math.PI / 2 + TUNE.pitch) * k + lean.y * TUNE.sway[1] * k,
-        TUNE.yaw * k - lean.x * TUNE.sway[0] * k,
+        (TUNE.yaw - lean.x * TUNE.sway[0]) * k * yawScale,
         1 + (TUNE.zoom - 1) * k,
         k,
       )
-      shift[0]!.uniforms.h!.value = TUNE.blur * k / (W * ratio)
-      shift[1]!.uniforms.v!.value = TUNE.blur * k / (H * ratio)
+      const blur = TUNE.blur * k * Math.min(W / 720, 1)
+      if (composer) {
+        for (const pass of shift)
+          pass.enabled = blur > 0.02
+        shift[0]!.uniforms.h!.value = blur / (W * ratio)
+        shift[1]!.uniforms.v!.value = blur / (H * ratio)
+      }
       shadeMat.opacity = 0.32 * k
     }
 
     function place(b: Building, up: number): void {
       const k = clamp(up, 0, 1.3)
       const s = 1 - (1 - TUNE.shrink) * smooth(0, 0.35, k)
-      const bounce = b.kick > 0
-        ? b.kick * Math.exp(-(time - b.kickAt) * 5) * Math.sin((time - b.kickAt) * 22)
+      const age = time - b.kickAt
+      b.pulse.value = b.kickAt > 0 && age < 1
+        ? age * 1.65 - 0.22
+        : -1
+      const bounce = b.kick > 0 && age < 1.5
+        ? b.kick * Math.exp(-age * 5) * Math.sin(age * (25 - b.height * 3.5)) / (0.85 + b.height * 0.32)
         : 0
       const sy = Math.max(FLAT / b.height, k * (1 + bounce * 0.22))
       b.mesh.scale.set(s * (1 - bounce * 0.06), sy, s * (1 - bounce * 0.06))
@@ -1199,7 +1308,7 @@ const city: Egg = {
       b.board.position.set(x, roofY + 0.002 + lift, z + d / 2 + (d * TUNE.shrink * 0.1 - d / 2) * smooth(0, 1, stand))
       // once up, leaning back a little and turned to the view, so it reads from up here
       const upright = smooth(0, 1, stand)
-      b.board.rotation.set(-Math.PI / 2 * (1 - stand) - 0.22 * upright + bounce * 0.08, TUNE.yaw * 0.8 * upright, 0, 'YXZ')
+      b.board.rotation.set(-Math.PI / 2 * (1 - stand) - 0.22 * upright + bounce * 0.08, TUNE.yaw * yawScale * 0.8 * upright, 0, 'YXZ')
       b.board.scale.setScalar(size)
       b.legs.visible = lift > 0.002
       b.legs.scale.y = Math.max(0.001, lift / size)
@@ -1235,7 +1344,9 @@ const city: Egg = {
       let show: number
       if (!leaving) {
         const t = swapped
-          ? time
+          ? stage.reduced
+            ? time + 4
+            : time
           : 0
         tilt = smooth(TUNE.tilt[0], TUNE.tilt[0] + TUNE.tilt[1], t)
         n = smooth(TUNE.dusk[0], TUNE.dusk[1], t)
@@ -1260,24 +1371,42 @@ const city: Egg = {
         if (k >= 1 && finish)
           finish()
       }
+      if (ratio > 1 && time > 1 && !leaving) {
+        pressure = Math.max(0, pressure + (dt > 0.04
+          ? dt
+          : -dt * 0.6))
+        if (pressure > 1) {
+          pressure = 0
+          ratio = Math.max(1, ratio - 0.5)
+          renderer.setPixelRatio(ratio)
+          composer?.setPixelRatio(ratio)
+          bloom?.setSize(W * 0.7, H * 0.7)
+        }
+      }
       view(tilt)
       light(n)
+      pulseLamps()
+      renderer.shadowMap.autoUpdate = leaving || n < 1 || time - lastPulse < 1.6
       roadMat.opacity = build
       lamps.visible = build > 0.001
       grow(smooth(0.45, 1, build))
       raise(smooth(0.2, 1, build))
-      for (const b of buildings)
-        place(b, b.up)
-      drive(step, show)
-      composer.render(step)
+      if (leaving || time < 4 || time - lastPulse < 1.75) {
+        for (const b of buildings)
+          place(b, b.up)
+      }
+      drive(stage.reduced
+        ? step * 0.35
+        : step, show)
+      if (composer)
+        composer.render(step)
+      else
+        renderer.render(scene, camera)
       // keep for the way back
       if (!leaving) {
-        from = {
-          tilt,
-          night: n,
-          build,
-          ups: buildings.map(b => b.up),
-        }
+        from.tilt = tilt
+        from.night = n
+        from.build = build
       }
     })
 
@@ -1287,6 +1416,8 @@ const city: Egg = {
       freed = true
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh) {
+          if (o instanceof THREE.InstancedMesh)
+            o.dispose()
           o.geometry.dispose()
           for (const m of [o.material].flat())
             (m as THREE.Material).dispose()
@@ -1294,40 +1425,38 @@ const city: Egg = {
       })
       for (const t of textures)
         t.dispose()
-      composer.dispose()
+      sun.shadow.dispose()
+      for (const pass of composer?.passes ?? [])
+        pass.dispose()
+      composer?.dispose()
       renderer.dispose()
       canvas.remove()
     }
 
-    return (instant) => {
+    return async (instant) => {
       if (instant || !swapped) {
         free()
         return
       }
       leaving = true
+      from.ups = buildings.map(b => b.up)
       exitAt = time
       canvas.style.cursor = ''
-      return new Promise<void>((resolve) => {
-        let done = false
-        finish = () => {
-          if (done)
-            return
-          done = true
+      await new Promise<void>((resolve) => {
+        const done = (): void => {
           finish = null
-          // the copy is the page again: put the page back under it, then let the copy go
-          for (const p of pieces)
-            p.opacity = 1
-          setTimeout(() => {
-            canvas.style.opacity = '0'
-            setTimeout(() => {
-              free()
-              resolve()
-            }, 320)
-          }, 40)
+          stage.skip.removeEventListener('abort', done)
+          resolve()
         }
-        // in case frames stop (a hidden tab)
-        setTimeout(() => finish?.(), TUNE.exit * 1000 + 1500)
+        finish = done
+        stage.skip.addEventListener('abort', done, { once: true })
       })
+      for (const p of pieces)
+        p.opacity = 1
+      await stage.wait(0.04)
+      canvas.style.opacity = '0'
+      await stage.wait(0.32)
+      free()
     }
   },
 }

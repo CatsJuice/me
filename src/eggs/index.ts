@@ -3,6 +3,7 @@ import type { MessageKey } from '../data/i18n'
 import type { Stage } from './stage'
 import type { Cleanup, Egg, EggEntry } from './types'
 import { setLabel, t } from '../core/i18n'
+import { media } from '../core/media'
 
 /**
  * Every egg. Add one by writing `src/eggs/<id>.ts` (default export: an {@link Egg}) and listing
@@ -75,13 +76,14 @@ const SCROLL_KEYS = new Set([
  * again, or Esc, puts the page back. While an egg plays the page doesn't scroll and links don't
  * open, so pieces can be grabbed.
  */
-export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: Lenis | null }): void {
+export function setupEggs(button: HTMLButtonElement | null, { lenis, cover }: { lenis: Lenis | null, cover: (on: boolean, tile?: HTMLElement) => void }): void {
   if (!button)
     return
   const root = document.documentElement
+  const speaker = document.querySelector<HTMLButtonElement>('#sound')
   let stage: Stage | null = null
   let cleanup: void | Cleanup
-  let busy = false
+  let exiting: Stage | null = null
   let hint: HTMLElement | null = null
   /** The egg the next press plays: picked ahead when the button is in reach, so it can load. */
   let next: EggEntry | null = null
@@ -118,6 +120,8 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
 
   /** Starts fetching what the next press needs (its pick, its code), once the press is likely. */
   function warm(): void {
+    if (stage || (loading && !again))
+      return
     next ??= pick()
     void loadKit().then(([, sfx]) => wire(sfx), () => {})
     void next.load().catch(() => {})
@@ -166,9 +170,18 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
     root.dataset.egg = egg.id
     button!.setAttribute('aria-pressed', 'true')
     setLabel(button!, 'eggExit')
-    const current = stage = new Stage(() => void stop())
+    const current = stage = new Stage(() => {
+      if (current === stage)
+        void stop(true)
+    }, cover)
     lockScroll(current)
     try {
+      if (egg.id === 'claw' || egg.id === 'city' || egg.id === 'magic') {
+        const main = document.querySelector('main')
+        if (main)
+          current.disable(main)
+        cover(true)
+      }
       // Some get ready first (snapshots of the page, a scene): the button keeps loading till then.
       const done = await egg.start(current)
       // Put back already (Esc while it was starting): its cleanup is due now.
@@ -178,19 +191,22 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
       }
       cleanup = done
       setLoading(false)
-      showHint(egg.hint ?? 'eggHint')
+      const touch = media.coarsePointer.matches ? egg.touchHint : undefined
+      const still = current.reduced ? egg.stillHint : undefined
+      showHint(still ?? touch ?? egg.hint ?? 'eggHint')
     }
     catch (error) {
       console.error(`[egg] ${egg.id}`, error)
-      void stop()
+      if (current === stage)
+        void stop(true)
     }
   }
 
   async function stop(instant = false): Promise<void> {
-    if (!stage || busy)
+    if (!stage || exiting)
       return
-    busy = true
-    const ending = stage
+    const ending = exiting = stage
+    instant ||= loading || ending.reduced || document.hidden
     stage = null
     setLoading(false)
     hideHint()
@@ -202,13 +218,14 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
       console.error('[egg] cleanup', error)
     }
     cleanup = undefined
-    await ending.dispose(instant)
+    await ending.dispose(instant || ending.skip.aborted)
     root.classList.remove('egg-on')
     delete root.dataset.egg
     button!.setAttribute('aria-pressed', 'false')
     setLabel(button!, 'egg')
     lenis?.start()
-    busy = false
+    cover(false)
+    exiting = null
     if (again) {
       again = false
       void play()
@@ -218,6 +235,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
   function showHint(key: MessageKey): void {
     hint = document.createElement('div')
     hint.className = 'egg-hint'
+    hint.setAttribute('role', 'status')
     hint.textContent = t(key)
     document.body.append(hint)
     // Only a reminder at the start: it fades in (CSS, done by 1s), stays 2s, and goes.
@@ -238,26 +256,28 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
   }
 
   function lockScroll(s: Stage): void {
+    const lock = new AbortController()
+    const { signal } = lock
+    s.untilRestored(() => lock.abort())
     const block = (e: Event): void => e.preventDefault()
-    s.on(window, 'wheel', block, { passive: false })
-    s.on(window, 'touchmove', block, { passive: false })
-    s.on(window, 'keydown', (e) => {
-      if (SCROLL_KEYS.has(e.key) && !(e.target instanceof HTMLInputElement))
+    window.addEventListener('wheel', block, { passive: false, signal })
+    window.addEventListener('touchmove', block, { passive: false, signal })
+    window.addEventListener('keydown', (e) => {
+      if (SCROLL_KEYS.has(e.key) && !(e.target instanceof HTMLInputElement) && e.target !== speaker)
         e.preventDefault()
-    })
+    }, { signal })
     // Pieces are for grabbing now: their links mustn't open, nor be dragged out as links.
-    s.on(document, 'click', (e) => {
+    document.addEventListener('click', (e) => {
       if (s.pieceOf(e.target)) {
         e.preventDefault()
         e.stopPropagation()
       }
-    }, { capture: true })
-    s.on(document, 'dragstart', e => e.preventDefault(), { capture: true })
+    }, { capture: true, signal })
+    document.addEventListener('dragstart', block, { capture: true, signal })
   }
 
   // The sound switch, next to the egg: there only while an egg is making sound. Pressed is muted.
   // Wired once the eggs' sound has loaded: before that nothing can be making any.
-  const speaker = document.querySelector<HTMLButtonElement>('#sound')
   let wired = false
   function wire({ sound }: typeof import('./sfx')): void {
     if (wired || !speaker)
@@ -295,7 +315,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
   }
 
   button.addEventListener('click', () => {
-    if (busy) {
+    if (exiting) {
       // The last one is still leaving: this press is for the next, as soon as it's gone (and
       // a second press takes it back).
       if (again) {
@@ -306,6 +326,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
         setLoading(true)
         warm()
       }
+      exiting.skipExit()
       return
     }
     if (stage)
@@ -318,14 +339,22 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis }: { lenis: 
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape')
       return
-    if (stage)
+    if (stage) {
       void stop()
-    else if (loading || again)
+      return
+    }
+    if (loading || again)
       cancel()
+    exiting?.skipExit()
   })
   // The page lays itself out again at a new size; the pieces' homes are gone with it.
   window.addEventListener('resize', () => {
+    exiting?.skipExit()
     if (stage)
       void stop(true)
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden)
+      exiting?.skipExit()
   })
 }

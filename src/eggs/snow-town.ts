@@ -25,6 +25,7 @@ import sceneUrl from './assets/snow-tram.glb?url'
  * page px).
  */
 export interface Town {
+  readonly ready: boolean
   /** The lamp and the headlight, CSS px: x, y, radius, strength, each. */
   lights: Float32Array
   /** Where it is on the page, CSS px: from the left edge to `right`, and from `top` down. */
@@ -33,7 +34,7 @@ export interface Town {
   catch: (x: number, y: number, size: number) => boolean
   /** Brushes the snow off the tram's roof within `r` of this point; what came off, in CSS px. */
   sweep: (x: number, y: number, r: number) => { x: number, y: number, radius: number }[]
-  /** Fades it out and frees it; `instant` at once. */
+  /** Start fading out, or remove and release it immediately at the end of the fade. */
   leave: (instant: boolean) => void
 }
 
@@ -80,17 +81,10 @@ type Phase = 'away' | 'in' | 'stop' | 'out'
 /** A node's name as the glTF loader has it (it turns spaces into underscores). */
 const node = (name: string): string => THREE.PropertyBinding.sanitizeNodeName(name)
 
-export function makeTown(stage: Stage, under?: Element): Town | null {
-  // Only where the page has its two columns, and only if there's room under the left one.
-  const side = document.querySelector<HTMLElement>('.index-side')
-  if (!side || innerWidth < 901)
-    return null
-  const col = side.getBoundingClientRect()
+export function makeTown(stage: Stage, W: number, columnBottom: number, under: Element): Town | null {
   const H = stage.height
-  /** The street runs from the screen's left edge to half way across the gap after the column. */
-  const W = Math.round(col.right + 24)
-  if (col.width < 260)
-    return null
+  const high = stage.maxDpr > 1.5
+  const low = stage.maxDpr === 1
 
   // The view: from up and off to the left of the street, looking down across the tracks at the
   // stop, squared to the strip of street the tram runs along. Its height follows from what's in it.
@@ -145,7 +139,7 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
     }
   }
   const h = Math.round(W * (view.max.y - view.min.y) / (view.max.x - view.min.x))
-  if (H - col.bottom - 8 < h * 0.75)
+  if (H - columnBottom - 8 < h * 0.75)
     return null
   const top = H - h
 
@@ -155,47 +149,47 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
   // Faded out at the right, where the tram goes out of sight, and a little at the top.
   const mask = 'linear-gradient(to right, #000 calc(100% - 48px), transparent), linear-gradient(to bottom, transparent, #000 40px)'
   canvas.style.cssText = `position:fixed;left:0;top:${top}px;width:${W}px;height:${h}px;pointer-events:none;z-index:70;opacity:0;transition:opacity 1.2s ease;mask-image:${mask};-webkit-mask-image:${mask};mask-composite:intersect;-webkit-mask-composite:source-in;`
-  if (under)
-    under.before(canvas)
-  else
-    document.body.append(canvas)
-
   let renderer: THREE.WebGLRenderer
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       alpha: true,
-      powerPreference: 'high-performance',
+      powerPreference: low ? 'low-power' : 'default',
     })
   }
   catch {
     canvas.remove()
     return null
   }
-  const ratio = Math.min(devicePixelRatio || 1, 2)
+  const ratio = Math.min(devicePixelRatio || 1, stage.maxDpr, 1.5)
   renderer.setPixelRatio(ratio)
   renderer.setSize(W, h, false)
   renderer.setClearColor(0x000000, 0)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.15
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.enabled = !low
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
+  renderer.shadowMap.needsUpdate = true
 
   const scene = new THREE.Scene()
   // the far side of the street a little lost in the snowy air
   scene.fog = new THREE.Fog(0x0B0E1A, 30, 48)
   // Glow for the lamp, the headlight and the windows; tone mapping last. Over a clear background
   // the glow adds onto the page.
-  const composer = new EffectComposer(renderer)
-  composer.setPixelRatio(ratio)
-  composer.setSize(W, h)
-  composer.addPass(new RenderPass(scene, camera))
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, h), 0.55, 0.45, 0.85))
+  const composer = low
+    ? null
+    : new EffectComposer(renderer)
+  composer?.addPass(new RenderPass(scene, camera))
+  if (high)
+    composer?.addPass(new UnrealBloomPass(new THREE.Vector2(W, h), 0.55, 0.45, 0.85))
   // A tilt-shift: sharp along the track at the stop, softening above and below it, so the street
   // reads as a model town.
   const focus = new THREE.Vector3(STOP_X + 3, 1, 0.4).project(camera)
-  for (const shader of [HorizontalTiltShiftShader, VerticalTiltShiftShader]) {
+  for (const shader of composer
+    ? [HorizontalTiltShiftShader, VerticalTiltShiftShader]
+    : []) {
     const pass = new ShaderPass(shader)
     const vertical = shader === VerticalTiltShiftShader
     pass.uniforms[vertical
@@ -204,9 +198,15 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
       ? h
       : W) * ratio)
     pass.uniforms.r!.value = (focus.y + 1) / 2
-    composer.addPass(pass)
+    composer?.addPass(pass)
   }
-  composer.addPass(new OutputPass())
+  composer?.addPass(new OutputPass())
+  function render(step: number): void {
+    if (composer)
+      composer.render(step)
+    else
+      renderer.render(scene, camera)
+  }
 
   // ———— Light ————
 
@@ -224,18 +224,17 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
   const facade = new THREE.SpotLight(0xFFB37A, 22, 0, 0.9, 1, 1.4)
   facade.position.set(-5, 3.8, 4)
   facade.target.position.set(0.5, 0.6, 0)
-  facade.castShadow = true
-  facade.shadow.mapSize.set(1024, 1024)
+  facade.castShadow = !low
+  const shadowSize = high ? 1024 : 512
+  facade.shadow.mapSize.set(shadowSize, shadowSize)
   facade.shadow.bias = -0.0008
   facade.shadow.radius = 4
   scene.add(facade, facade.target)
   // the oil lamp's amber pool on the platform
   const lampLight = new THREE.PointLight(0xFF9440, 7, 0, 2)
   lampLight.position.copy(LAMP).y -= 0.15
-  lampLight.castShadow = true
-  lampLight.shadow.mapSize.set(512, 512)
-  lampLight.shadow.bias = -0.002
-  lampLight.shadow.radius = 3
+  // The facade already casts the tram's shadow. Keep this little fill light shadowless
+  // so a flickering lamp never needs six additional shadow maps.
   scene.add(lampLight)
 
   // ———— The model ————
@@ -252,9 +251,17 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
   let lampGlass: THREE.MeshStandardMaterial | null = null
   let gone = false
   let ready = false
-  loader.load(sceneUrl, (gltf) => {
-    draco.dispose()
-    if (gone) {
+  let leaving = false
+  const request = new AbortController()
+  async function load(): Promise<void> {
+    const response = await fetch(sceneUrl, { signal: request.signal })
+    if (!response.ok)
+      throw new Error(`Tram model: ${response.status}`)
+    const data = await response.arrayBuffer()
+    if (leaving || gone)
+      return
+    const gltf = await loader.parseAsync(data, '')
+    if (gone || leaving) {
       free(gltf.scene)
       return
     }
@@ -292,21 +299,50 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
       beam.target.position.set(head.x - 4, 0.2, head.z)
       tram.add(beam, beam.target)
       tram.position.x = startX
-      tram.visible = false
+      tram.visible = true
       roofSnow(tram, root)
     }
     scene.add(root)
-    scene.add(surroundings(root, tram))
+    await stage.wait(0.016)
+    if (gone || leaving)
+      return
+    const neighbourhood = await surroundings(root, tram, stage, request.signal)
+    if (!neighbourhood || gone || leaving)
+      return
+    scene.add(neighbourhood)
+    // The scene renders to a linear buffer when postprocessing is enabled.
+    // Prewarming against the screen would compile a second, unused colour space.
+    if (composer)
+      renderer.setRenderTarget(composer.readBuffer)
+    await renderer.compileAsync(scene, camera)
+    if (gone || leaving)
+      return
+    if (tram) {
+      tram.visible = false
+      await renderer.compileAsync(scene, camera)
+      if (gone || leaving)
+        return
+    }
+    renderer.setRenderTarget(null)
+    await stage.wait(0.016)
+    if (gone || leaving)
+      return
+    render(0)
+    under.before(canvas)
     ready = true
-    composer.render(0)
-    canvas.style.opacity = '1'
-  }, undefined, () => {})
+    requestAnimationFrame(() => {
+      if (!leaving && !gone)
+        canvas.style.opacity = '1'
+    })
+  }
+  void load().catch(dispose).finally(() => draco.dispose())
 
   // ———— Snow on the roof ————
 
   // A drift along the tram's roof, as deep in each strip as the snow that has come down there; the
   // flakes add to it and the pointer brushes it off. It stays on between visits.
   const cap = new Float32Array(CAP.strips + 1)
+  const shaped = new Float32Array(CAP.strips + 1)
   for (let i = 0; i <= CAP.strips; i++)
     cap[i] = CAP.start * (0.75 + 0.5 * Math.sin(i * 0.7) * Math.sin(i * 0.23 + 1))
   const roof = { y: 1.8, x0: -3.1, x1: 3.1, half: 0.4 }
@@ -376,6 +412,7 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
     }
     pos.needsUpdate = true
     capGeo.computeVertexNormals()
+    shaped.set(cap)
     capDirty = false
   }
 
@@ -387,7 +424,8 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
         continue
       cap[k] = Math.min(CAP.max, cap[k]! + amount * Math.exp(-d * d / 3) / 3)
     }
-    capDirty = true
+    if (Math.abs(cap[i]! - shaped[i]!) > 0.005)
+      capDirty = true
   }
 
   const ray = new THREE.Raycaster()
@@ -511,10 +549,16 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
 
   const lights = new Float32Array([0, 0, 1, 0, 0, 0, 1, 0])
   let time = 0
+  let elapsed = 0
+  let lastShadowX = startX
+  let lastShadowPhase: Phase = 'away'
+  const tracks = makeTracks(scene, stage.reduced)
   // A little parallax: with the pointer over the town the view turns toward it, as if leaning in to
   // look; it settles back when the pointer leaves.
   const lean = { x: 0, y: 0, tx: 0, ty: 0 }
   addEventListener('pointermove', (e) => {
+    if (stage.reduced)
+      return
     const inside = e.clientX < W + 40 && e.clientY > top - 40
     lean.tx = inside
       ? clamp(e.clientX / W * 2 - 1, -1, 1)
@@ -529,20 +573,36 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
   }, { signal: stage.signal })
 
   stage.frame((dt) => {
-    if (gone || !ready)
+    if (gone || leaving || !ready)
       return
-    const step = Math.min(dt, 0.05)
+    elapsed += Math.min(dt, 0.1)
+    const active = phase === 'in' || phase === 'out' || Math.abs(lean.x - lean.tx) + Math.abs(lean.y - lean.ty) > 0.005
+    const fps = active
+      ? (high ? 60 : 30)
+      : 15
+    if (!capDirty && elapsed + 0.0001 < 1 / fps)
+      return
+    const step = elapsed
+    elapsed = 0
     const ease = 1 - Math.exp(-step * 3.5)
     lean.x += (lean.tx - lean.x) * ease
     lean.y += (lean.ty - lean.y) * ease
     aim(lean.x * SWAY[0], -lean.y * SWAY[1])
     time += step
-    const level = move(step)
+    if (stage.reduced && phase === 'away') {
+      go('stop')
+      x = STOP_X
+    }
+    const level = stage.reduced
+      ? 0
+      : move(step)
 
     // the lamp breathes a little, and now and then catches
-    const flicker = 0.95 + 0.04 * Math.sin(time * 13) * Math.sin(time * 3.1) - (Math.random() < 0.004
-      ? 0.3
-      : 0)
+    const flicker = stage.reduced
+      ? 1
+      : 0.95 + 0.04 * Math.sin(time * 13) * Math.sin(time * 3.1) - (Math.random() < 0.24 * step
+        ? 0.3
+        : 0)
     lampLight.intensity = 7 * flicker
     if (lampGlass)
       lampGlass.emissiveIntensity = 6 * flicker
@@ -555,13 +615,24 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
       tram.rotation.x = Math.sin(time * 5.3) * 0.004 * level
     }
     if (tram && tram.visible) {
-      for (let i = 0; i <= CAP.strips; i++)
+      for (let i = 0; i <= CAP.strips; i++) {
         cap[i] = Math.min(CAP.max, cap[i]! + CAP.dust * step * (0.6 + 0.8 * lumps[i * ACROSS + 3]!))
-      capDirty = true
+        if (cap[i]! - shaped[i]! > 0.005)
+          capDirty = true
+      }
+    }
+    const changed = lastShadowPhase !== phase || Math.abs(lastShadowX - x) > 0.04 || capDirty
+    if (stage.reduced && !changed)
+      return
+    if (changed) {
+      renderer.shadowMap.needsUpdate = true
+      lastShadowPhase = phase
+      lastShadowX = x
     }
     if (capDirty)
       shapeCap()
-    composer.render(step)
+    tracks(step, x, level, !!tram?.visible)
+    render(step)
 
     // where the lights are on the page, for the falling flakes
     const [lx, ly] = onPage(LAMP)
@@ -586,7 +657,7 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
   function free(root: THREE.Object3D): void {
     root.traverse((o) => {
       const mesh = o as THREE.Mesh
-      if (!mesh.isMesh)
+      if (!mesh.isMesh && !(o instanceof THREE.Points))
         return
       mesh.geometry.dispose()
       for (const m of ([] as THREE.Material[]).concat(mesh.material))
@@ -598,13 +669,19 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
     if (gone)
       return
     gone = true
-    free(scene)
-    composer.dispose()
-    renderer.dispose()
+    ready = false
     canvas.remove()
+    request.abort()
+    free(scene)
+    facade.shadow.dispose()
+    for (const pass of composer?.passes ?? [])
+      pass.dispose()
+    composer?.dispose()
+    renderer.dispose()
   }
 
   return {
+    get ready() { return ready },
     lights,
     area: { right: W, top },
     catch(px, py, size) {
@@ -622,16 +699,120 @@ export function makeTown(stage: Stage, under?: Element): Town | null {
         : sweepRoof(px, py, r)
     },
     leave(instant) {
+      leaving = true
+      request.abort()
       lights[3] = 0
       lights[7] = 0
-      if (instant) {
+      if (instant || !ready) {
         dispose()
         return
       }
-      canvas.style.transition = 'opacity 0.6s ease'
+      canvas.style.transition = 'opacity 0.45s ease'
       canvas.style.opacity = '0'
-      setTimeout(dispose, 650)
     },
+  }
+}
+
+/**
+ * Powder lifted by the wheels and a pair of grooves slowly filling back in. Both live
+ * in the street's coordinates, so the tram and the fence occlude them as the view turns.
+ */
+function makeTracks(scene: THREE.Scene, reduced: boolean): (dt: number, x: number, speed: number, visible: boolean) => void {
+  if (reduced)
+    return () => {}
+  const strips = 80
+  const rails = [0.75, 1.62]
+  const snow = new THREE.BufferGeometry()
+  const verts: number[] = []
+  const triangles: number[] = []
+  for (let i = 0; i <= strips; i++) {
+    const x = -8 + 16 * i / strips
+    for (const z of rails) {
+      const off = verts.length / 3
+      verts.push(x, 0.103, z - 0.13, x, 0.103, z + 0.13)
+      if (i < strips)
+        triangles.push(off, off + 1, off + 4, off + 1, off + 5, off + 4)
+    }
+  }
+  snow.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  snow.setIndex(triangles)
+  const furrows = new THREE.BufferAttribute(new Float32Array((strips + 1) * 16), 4)
+  snow.setAttribute('color', furrows)
+  const path = new THREE.Mesh(snow, new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+  }))
+  scene.add(path)
+  const trackAge = new Float32Array(strips + 1).fill(8)
+
+  const budget = 80
+  const cloud = new THREE.BufferGeometry()
+  const position = new THREE.BufferAttribute(new Float32Array(budget * 3), 3)
+  const color = new THREE.BufferAttribute(new Float32Array(budget * 4), 4)
+  cloud.setAttribute('position', position)
+  cloud.setAttribute('color', color)
+  const powder = new THREE.Points(cloud, new THREE.PointsMaterial({
+    size: 2.8,
+    sizeAttenuation: false,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+  }))
+  powder.frustumCulled = false
+  powder.visible = false
+  scene.add(powder)
+  let carry = 0
+  const puffs: { x: number, z: number, vx: number, vz: number, age: number, life: number }[] = []
+  return (dt, x, speed, visible) => {
+    for (let i = 0; i <= strips; i++) {
+      const along = -8 + 16 * i / strips
+      const age = visible && Math.abs(along - x) < HALF - 0.3
+        ? 0
+        : trackAge[i]! + dt
+      trackAge[i] = age
+      const fill = clamp((age - 1) / 5, 0, 1) * 0.65
+      for (let j = 0; j < 4; j++)
+        furrows.setXYZW(i * 4 + j, 0.35, 0.43, 0.6, fill)
+    }
+    furrows.needsUpdate = true
+    if (visible && x > -11 && x < 11)
+      carry += speed * dt * 115
+    while (carry >= 1 && puffs.length < budget) {
+      carry--
+      const side = Math.random() < 0.3
+        ? -1
+        : 1
+      puffs.push({
+        x: x + (Math.random() < 0.5
+          ? -2.6
+          : 2.6) + rand(-0.3, 0.3),
+        z: 1.185 + side * 0.44,
+        vx: rand(-1.1, 0.4) * speed,
+        vz: side * rand(0.2, 1.3) * speed,
+        age: 0,
+        life: rand(0.28, 0.83) * (0.5 + 0.5 * speed),
+      })
+    }
+    carry %= 1
+    let count = 0
+    for (const p of puffs) {
+      p.age += dt
+      const t = p.age / p.life
+      if (t >= 1)
+        continue
+      p.x += p.vx * dt
+      p.z += p.vz * dt
+      position.setXYZ(count, p.x, 0.15 + 2.4 * p.life * p.life * t * (1 - t), p.z)
+      color.setXYZW(count, 0.67, 0.78, 1, 0.84 * (1 - t))
+      puffs[count++] = p
+    }
+    puffs.length = count
+    powder.visible = count > 0
+    if (count) {
+      cloud.setDrawRange(0, count)
+      position.needsUpdate = color.needsUpdate = true
+    }
   }
 }
 
@@ -651,7 +832,7 @@ function seeded(seed: number): () => number {
  * platform, a fence, drifts and a few more pines in front, the poles and wire the tram runs under
  * and two more street lamps. Low and simple, in the model's own snow; the tilt-shift softens it.
  */
-function surroundings(root: THREE.Object3D, tram: THREE.Object3D | null): THREE.Group {
+async function surroundings(root: THREE.Object3D, tram: THREE.Object3D | null, stage: Stage, signal: AbortSignal): Promise<THREE.Group | null> {
   const rand = seeded(7)
   const between = (a: number, b: number): number => a + rand() * (b - a)
   const group = new THREE.Group()
@@ -788,7 +969,15 @@ function surroundings(root: THREE.Object3D, tram: THREE.Object3D | null): THREE.
     }
   }
 
+  let batchStart = performance.now()
+  async function nextBatch(): Promise<boolean> {
+    await stage.wait(0.001)
+    batchStart = performance.now()
+    return !signal.aborted && !stage.ended && !stage.skip.aborted
+  }
   for (let x = -16; x < 20;) {
+    if (performance.now() - batchStart >= 6 && !await nextBatch())
+      return null
     const z = between(-6.4, -4.6)
     if (rand() < 0.3) {
       for (let i = 0; i < 3; i++)
@@ -801,8 +990,11 @@ function surroundings(root: THREE.Object3D, tram: THREE.Object3D | null): THREE.
     }
   }
   // a dark wall of pines along the back
-  for (let x = -18; x < 22; x += between(0.5, 0.9))
+  for (let x = -18; x < 22; x += between(0.5, 0.9)) {
+    if (performance.now() - batchStart >= 6 && !await nextBatch())
+      return null
     pine(x, between(-9.6, -7.6), between(2.2, 3.6))
+  }
 
   // ———— In front of the line ————
   for (let x = -16; x < 20; x += 0.9) {
@@ -850,6 +1042,8 @@ function surroundings(root: THREE.Object3D, tram: THREE.Object3D | null): THREE.
 
   // one mesh per material
   for (const [key, list] of buckets) {
+    if (performance.now() - batchStart >= 6 && !await nextBatch())
+      return null
     const geo = mergeGeometries(list)
     for (const g of list)
       g.dispose()

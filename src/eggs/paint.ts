@@ -27,9 +27,12 @@ export function random(seed: number): Rand {
 /** Something's soft shadow: `shape` traced at an offset for `height` px above the sand. */
 export function shadow(ctx: Ctx, height: number, blur: number, alpha: number, shape: () => void): void {
   ctx.save()
-  ctx.translate(SUN.x * height, SUN.y * height)
-  ctx.filter = `blur(${blur.toFixed(1)}px)`
-  ctx.fillStyle = `rgba(70, 48, 22, ${alpha})`
+  // The object may be rotated. Displace its shadow in screen space so all props share the sun.
+  const { a, b, c, d, e, f } = ctx.getTransform()
+  const dpr = Math.hypot(a, b)
+  ctx.setTransform(a, b, c, d, e + SUN.x * height * dpr, f + SUN.y * height * dpr)
+  ctx.filter = `blur(${(blur * dpr).toFixed(1)}px)`
+  ctx.fillStyle = `rgba(53, 40, 39, ${alpha})`
   ctx.beginPath()
   shape()
   ctx.fill()

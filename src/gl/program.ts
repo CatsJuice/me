@@ -35,12 +35,17 @@ export class Program {
     gl.linkProgram(this.handle)
   }
 
-  async ready(): Promise<this> {
+  async ready(signal?: AbortSignal): Promise<this> {
     const { gl, handle } = this
     const parallel = gl.getExtension('KHR_parallel_shader_compile')
     if (parallel) {
-      while (!gl.getProgramParameter(handle, parallel.COMPLETION_STATUS_KHR))
+      while (!gl.getProgramParameter(handle, parallel.COMPLETION_STATUS_KHR)) {
         await new Promise(requestAnimationFrame)
+        // The owner may have released the program while the driver was compiling it.
+        signal?.throwIfAborted()
+        if (gl.isContextLost())
+          throw new Error(`[gl] ${this.label}: context lost during compilation`)
+      }
     }
 
     if (!gl.getProgramParameter(handle, gl.LINK_STATUS))
@@ -50,6 +55,7 @@ export class Program {
       gl.detachShader(handle, shader)
       gl.deleteShader(shader)
     }
+    this.shaders.length = 0
     this.reflect()
     return this
   }
@@ -100,6 +106,9 @@ export class Program {
   }
 
   dispose(): void {
+    for (const shader of this.shaders)
+      this.gl.deleteShader(shader)
+    this.shaders.length = 0
     this.gl.deleteProgram(this.handle)
   }
 

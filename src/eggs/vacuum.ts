@@ -1,6 +1,5 @@
 import type { Piece } from './stage'
 import type { Egg } from './types'
-import { Sfx } from './sfx'
 import { snapshot } from './snapshot'
 
 /**
@@ -38,7 +37,7 @@ const TUNE = {
 
 interface Gulp {
   piece: Piece
-  tex: WebGLTexture
+  tex: WebGLTexture | null
   /** Its box when it went (CSS px, top-left), and its centre. */
   rect: [number, number, number, number]
   /** 0 → 1: how far in. */
@@ -86,13 +85,14 @@ void main() {
   // Where it goes in: a point along the slot, across from where it is.
   vec2 target = uMouth + uAxis * clamp(dot(d, uAxis) * 0.4, -uHalf, uHalf);
   vec2 rel = P - target;
-  float r = length(rel);
-  vec2 dir = r > 0.001 ? rel / r : vec2(0.0, 1.0);
-  // In along the line to the slot, and squeezed across it faster: a funnel.
-  vec2 side = vec2(-dir.y, dir.x);
+  // Fixed slot coordinates keep the cross-slot component when the card is off centre.
+  vec2 side = uAxis;
+  vec2 dir = vec2(-side.y, side.x);
   float along = dot(rel, dir);
   float across = dot(rel, side);
   vec2 q = dir * along * (1.0 - e) + side * across * pow(1.0 - e, 2.2);
+  // The near edge curls up first, then stretches flat as it slips into the slot.
+  q += dir * sign(along) * min(14.0, abs(along) * 0.35) * sin(t * 3.14159) * (1.0 - n);
   // The air twists it a little on the way.
   q = rot(uSwirl * e * (1.0 - 0.5 * n)) * q;
   // Flapping in the draught before it goes.
@@ -111,6 +111,7 @@ uniform sampler2D uTex;
 out vec4 color;
 void main() {
   vec4 c = texture(uTex, vUV);
+  c.rgb *= 1.0 + 0.18 * sin(vT * 6.28318);
   // Into the dark of the nozzle.
   c.rgb *= 1.0 - 0.45 * smoothstep(0.55, 1.0, vT);
   c *= 1.0 - smoothstep(0.86, 1.0, vT);
@@ -124,20 +125,27 @@ function compile(gl: WebGL2RenderingContext): WebGLProgram | null {
     gl.compileShader(s)
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
       console.error('[egg] vacuum', gl.getShaderInfoLog(s))
+      gl.deleteShader(s)
       return null
     }
     return s
   }
   const vs = shader(gl.VERTEX_SHADER, VERT)
   const fs = shader(gl.FRAGMENT_SHADER, FRAG)
-  if (!vs || !fs)
+  if (!vs || !fs) {
+    gl.deleteShader(vs)
+    gl.deleteShader(fs)
     return null
+  }
   const prog = gl.createProgram()!
   gl.attachShader(prog, vs)
   gl.attachShader(prog, fs)
   gl.linkProgram(prog)
+  gl.deleteShader(vs)
+  gl.deleteShader(fs)
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
     console.error('[egg] vacuum', gl.getProgramInfoLog(prog))
+    gl.deleteProgram(prog)
     return null
   }
   return prog
@@ -163,10 +171,11 @@ function slotToBox(cx: number, cy: number, ax: number, ay: number, half: number,
 const vacuum: Egg = {
   id: 'vacuum',
   hint: 'eggHintVacuum',
+  touchHint: 'eggHintTouchVacuum',
   start(stage) {
     const { width: W, height: H } = stage
     const root = document.documentElement
-    const sfx = new Sfx()
+    const sfx = stage.sfx()
     const pieces = stage.pieces()
 
     // No cursor: the vacuum is the cursor. (The egg button keeps a normal one, to get out.)
@@ -176,9 +185,15 @@ const vacuum: Egg = {
     root.classList.add('egg-vacuum')
 
     // ———— Snapshots ————
+    const gl = stage.reduced
+      ? null
+      : stage.layerGL({ maxDpr: 2 })?.gl ?? null
+    const prog = gl && compile(gl)
+    let sleeping = false
+    let stopping = false
     const shots = new Map<Piece, HTMLCanvasElement | null | 'pending'>()
     async function shoot(p: Piece): Promise<void> {
-      if (shots.has(p) || stage.ended)
+      if (!prog || shots.has(p) || stage.ended || stopping)
         return
       shots.set(p, 'pending')
       // (kept from the last egg that took it, when the card still looks the same)
@@ -197,13 +212,14 @@ const vacuum: Egg = {
     void (async () => {
       const queue = [...pieces].sort((a, b) => Math.hypot(a.home.x - mx, a.home.y - my) - Math.hypot(b.home.x - mx, b.home.y - my))
       for (const p of queue) {
-        if (stage.ended)
+        if (!prog || stage.ended || stopping)
           return
         await shoot(p)
         await new Promise(r => setTimeout(r, 8))
       }
     })()
     stage.theme(() => {
+      sleeping = false
       for (const [p, shot] of shots) {
         if (shot !== 'pending')
           shots.delete(p)
@@ -211,11 +227,10 @@ const vacuum: Egg = {
     })
 
     // ———— GL: what's being swallowed ————
-    const layer = stage.layerGL({ maxDpr: 2 })
-    const gl = layer?.gl ?? null
-    const prog = gl && compile(gl)
     const N = TUNE.grid
     let vao: WebGLVertexArrayObject | null = null
+    let vb: WebGLBuffer | null = null
+    let ib: WebGLBuffer | null = null
     let count = 0
     const u: Record<string, WebGLUniformLocation | null> = {}
     if (gl && prog) {
@@ -234,13 +249,13 @@ const vacuum: Egg = {
       count = idx.length
       vao = gl.createVertexArray()
       gl.bindVertexArray(vao)
-      const vb = gl.createBuffer()
+      vb = gl.createBuffer()
       gl.bindBuffer(gl.ARRAY_BUFFER, vb)
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW)
       const loc = gl.getAttribLocation(prog, 'aUV')
       gl.enableVertexAttribArray(loc)
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
-      const ib = gl.createBuffer()
+      ib = gl.createBuffer()
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW)
       gl.bindVertexArray(null)
@@ -266,6 +281,9 @@ const vacuum: Egg = {
     // ———— The vacuum, drawn over everything ————
     const { ctx } = stage.layer2d()
     const motes: Mote[] = []
+    const fading = new Map<Piece, number>()
+    let dust = 0
+    let drawn = false
 
     /** The way out (see {@link leave}). */
     let leaving: {
@@ -292,12 +310,14 @@ const vacuum: Egg = {
     let time = 0
     const isEgg = (e: Event): boolean => e.target instanceof Element && !!e.target.closest('#egg, #sound')
     stage.on(window, 'pointermove', (e) => {
+      sleeping = false
       mx = e.clientX
       my = e.clientY
     }, { passive: true })
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0 || isEgg(e) || leaving)
+      if (e.button !== 0 || !e.isPrimary || isEgg(e) || leaving)
         return
+      sleeping = false
       e.preventDefault()
       mx = e.clientX
       my = e.clientY
@@ -309,7 +329,7 @@ const vacuum: Egg = {
       }
     }, { capture: true, passive: false })
     const release = (e: PointerEvent): void => {
-      if (pressAt < 0 || leaving)
+      if (!e.isPrimary || pressAt < 0 || leaving)
         return
       const held = time - pressAt > TUNE.hold
       pressAt = -1
@@ -321,22 +341,26 @@ const vacuum: Egg = {
         on = next
         sfx.flick(on)
       }
-      void e
     }
     stage.on(window, 'pointerup', release)
-    stage.on(window, 'pointercancel', release)
+    const cancel = (): void => {
+      if (pressAt < 0)
+        return
+      pressAt = -1
+      on = false
+      sfx.flick(false)
+    }
+    stage.on(window, 'pointercancel', (e) => {
+      if (e.isPrimary)
+        cancel()
+    })
     stage.on(document, 'click', (e) => {
       if (!isEgg(e)) {
         e.preventDefault()
         e.stopPropagation()
       }
     }, { capture: true })
-    stage.on(window, 'blur', () => {
-      if (pressAt >= 0) {
-        pressAt = -1
-        on = false
-      }
-    })
+    stage.on(window, 'blur', cancel)
 
     // The head's pose: it follows the cursor with a little lag, swivels as it's pushed sideways.
     let hx = mx
@@ -406,8 +430,9 @@ const vacuum: Egg = {
 
     /** The meshes of what's going in (or coming out), funnelling into the slot at (x, y) along (ax, ay). */
     function drawGulps(list: Gulp[], x: number, y: number, ax: number, ay: number): void {
-      if (!gl || !prog || !vao)
+      if (!gl || !prog || !vao || (!list.length && !drawn))
         return
+      drawn = !!list.length
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -423,6 +448,8 @@ const vacuum: Egg = {
       gl.uniform1i(u.uTex!, 0)
       gl.activeTexture(gl.TEXTURE0)
       for (const g of list) {
+        if (!g.tex)
+          continue
         gl.bindTexture(gl.TEXTURE_2D, g.tex)
         gl.uniform4f(u.uRect!, ...g.rect)
         gl.uniform1f(u.uP!, Math.max(0, Math.min(1, g.p)))
@@ -443,8 +470,18 @@ const vacuum: Egg = {
       l.t += dt
       sfx.vacuum(false, 0)
       const [mx0, my0, ax0, ay0] = l.mouth
+      let uploads = 0
       for (let i = l.out.length - 1; i >= 0; i--) {
         const g = l.out[i]!
+        if (!g.tex) {
+          if (uploads >= 3)
+            continue
+          const shot = shots.get(g.piece)
+          if (shot instanceof HTMLCanvasElement) {
+            g.tex = upload(shot)
+            uploads++
+          }
+        }
         g.wait = (g.wait ?? 0) - dt
         if (g.wait > 0)
           continue
@@ -456,15 +493,15 @@ const vacuum: Egg = {
           l.out.splice(i, 1)
         }
       }
-      if (l.t > 0.3) {
-        for (const p of l.plain)
-          p.opacity = 1
-        l.plain.length = 0
+      for (const p of l.plain) {
+        p.opacity = Math.min(1, l.t / 0.32)
+        p.scale = 0.15 + 0.85 * p.opacity
       }
+      const damp = 0.8 ** (dt * 60)
       for (const p of pieces) {
-        p.x *= 0.8
-        p.y *= 0.8
-        p.angle *= 0.8
+        p.x *= damp
+        p.y *= damp
+        p.angle *= damp
       }
       drawGulps(l.out, mx0, my0, ax0, ay0)
 
@@ -491,7 +528,10 @@ const vacuum: Egg = {
         leave(dt)
         return
       }
-      const k = Math.min(1, dt * 18)
+      if (sleeping)
+        return
+      const k = 1 - Math.exp(-dt * 22)
+      const damp = 0.85 ** (dt * 60)
       hx += (mx - hx) * k
       hy += (my - hy) * k
       const vx = (hx - lastX) / Math.max(dt, 1e-3)
@@ -506,6 +546,7 @@ const vacuum: Egg = {
       const load = Math.min(1, gulps.filter(g => !g.committed || g.p < 0.95).length * 0.5)
       sfx.vacuum(on, load)
       if (on) {
+        let uploads = 0
         for (const p of pieces) {
           if (gone.has(p) || p.opacity === 0)
             continue
@@ -518,14 +559,15 @@ const vacuum: Egg = {
           const d = slotToBox(hx, hy, ax, ay, half, rect)
           if (d > TUNE.reach) {
             // Out of the draught: settle back.
-            p.x *= 0.85
-            p.y *= 0.85
-            p.angle *= 0.85
+            p.x *= damp
+            p.y *= damp
+            p.angle *= damp
             continue
           }
           void shoot(p)
           const shot = shots.get(p)
-          if (d < TUNE.take && shot && shot !== 'pending') {
+          if (gl && prog && d < TUNE.take && shot && shot !== 'pending' && uploads < 3) {
+            uploads++
             swallow(p, shot, ax, ay)
             gone.add(p)
             continue
@@ -538,16 +580,20 @@ const vacuum: Egg = {
           const pull = f * Math.min(36, len * 0.25)
           p.x += (dx / len * pull - p.x) * Math.min(1, dt * 10)
           p.y += (dy / len * pull - p.y) * Math.min(1, dt * 10)
-          p.angle = Math.sin(time * 40 + p.home.x) * 0.025 * f
+          p.angle = stage.reduced
+            ? 0
+            : Math.sin(time * 40 + p.home.x) * 0.025 * f
           // No snapshot (it failed): it just goes, the plain way.
-          if (d < TUNE.take && shot === null) {
+          if (d < TUNE.take && (!prog || shot === null)) {
+            fading.set(p, 0)
             gone.add(p)
-            p.opacity = 0
             sfx.slurp(0.3)
           }
         }
         // Dust, drawn in from all round.
-        for (let i = 0; i < 3; i++) {
+        dust += dt * (stage.reduced ? 40 : 180)
+        while (dust >= 1) {
+          dust--
           const a = Math.random() * Math.PI * 2
           const r = 60 + Math.random() * TUNE.reach
           motes.push({
@@ -562,12 +608,26 @@ const vacuum: Egg = {
         for (const p of pieces) {
           if (gone.has(p))
             continue
-          p.x *= 0.85
-          p.y *= 0.85
-          p.angle *= 0.85
+          p.x *= damp
+          p.y *= damp
+          p.angle *= damp
         }
       }
 
+      // The 2D fallback is reversible too, right up to the same commit point.
+      for (const [p, progress] of fading) {
+        const t = Math.max(0, Math.min(1, progress + (on || progress >= TUNE.commit
+          ? 3
+          : -5) * dt))
+        p.opacity = 1 - t
+        p.scale = 1 - t * (stage.reduced ? 0.15 : 0.85)
+        if (t === 0)
+          gone.delete(p)
+        if (t === 0 || t === 1)
+          fading.delete(p)
+        else
+          fading.set(p, t)
+      }
       // ———— Swallowing ————
       for (let i = gulps.length - 1; i >= 0; i--) {
         const g = gulps[i]!
@@ -625,11 +685,17 @@ const vacuum: Egg = {
         ctx.stroke()
       }
       drawVacuum(ctx, hx, hy, angle, lean, on, time, stage.dark)
+      sleeping = !on && !gulps.length && !motes.length && !fading.size
+        && Math.abs(mx - hx) + Math.abs(my - hy) < 0.02
+        && Math.abs(angle) + Math.abs(lean - TUNE.wand.lean) < 0.0001
+        && pieces.every(p => gone.has(p) || Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.angle) < 0.01)
     })
 
     return async (instant) => {
+      stopping = true
       if (!instant && !stage.ended) {
-        await new Promise<void>((done) => {
+        await new Promise<void>((resolve) => {
+          const done = (): void => resolve()
           const ax = Math.cos(angle)
           const ay = Math.sin(angle)
           const out: Gulp[] = []
@@ -645,7 +711,7 @@ const vacuum: Egg = {
             if (gulps.some(g => g.piece === p))
               continue
             const shot = shots.get(p)
-            if (!gl || !(shot instanceof HTMLCanvasElement)) {
+            if (!gl || !prog || !(shot instanceof HTMLCanvasElement)) {
               plain.push(p)
               continue
             }
@@ -658,7 +724,7 @@ const vacuum: Egg = {
             const size = Math.min(1, Math.sqrt(p.home.w * p.home.h) / 260)
             out.push({
               piece: p,
-              tex: upload(shot),
+              tex: null,
               rect,
               p: 1,
               dur: TUNE.spit[0] + (TUNE.spit[1] - TUNE.spit[0]) * size,
@@ -691,13 +757,13 @@ const vacuum: Egg = {
             dropped: false,
             done,
           }
-          // If frames stop (a hidden tab), don't hold the page.
-          setTimeout(done, 4000)
+          stage.skip.addEventListener('abort', done, { once: true })
         })
       }
       if (leaving) {
+        stage.skip.removeEventListener('abort', leaving.done)
         for (const p of leaving.plain)
-          p.opacity = 1
+          p.opacity = p.scale = 1
         for (const g of leaving.out) {
           g.piece.opacity = 1
           gl?.deleteTexture(g.tex)
@@ -710,6 +776,10 @@ const vacuum: Egg = {
       if (gl) {
         for (const g of gulps)
           gl.deleteTexture(g.tex)
+        gl.deleteVertexArray(vao)
+        gl.deleteBuffer(vb)
+        gl.deleteBuffer(ib)
+        gl.deleteProgram(prog)
       }
     }
   },

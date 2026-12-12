@@ -5,18 +5,22 @@ import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { locale } from '../core/i18n'
 import { videoExtension } from '../core/video'
-import { Sfx } from './sfx'
+import { contactShadow, makeNeighbour } from './claw-arcade'
+import { contacts, fingers, Grip, LOWER, pose, UPPER, wallLimit } from './claw-grip'
+import { makeRoom } from './claw-room'
 
 /**
  * A claw machine, in 3D. The cards on screen turn into boxes and tumble into the machine's glass
  * case, which fills the screen at first; then the camera pulls back out into the arcade. Steer the
  * claw with the arrow keys (or WASD) and press Space to drop it. Whatever it holds on to goes
- * down the chute and tumbles out of the prize door onto the floor beside the machine.
+ * down the chute and tumbles out of the prize door onto the prize tables beside the machine.
  *
  * Units are metres: the case is a metre wide, its floor 86 cm off the ground.
  */
@@ -36,15 +40,12 @@ const TUNE = {
   exit: 1.7,
   /** A box's edge, as a share of its card's size (geometric mean of its sides), within `box`. */
   boxShare: 0.68,
-  box: [0.12, 0.2] as const,
+  box: [0.12, 0.18] as const,
   /** Claw speeds, m/s. */
   move: 0.38,
   drop: 0.5,
   lift: 0.35,
   close: 0.5,
-  /** Chance a grab holds when centred on a box (less off-centre), and that it slips on the way up. */
-  grip: 0.9,
-  slip: 0.05,
 }
 
 /** The machine. */
@@ -57,8 +58,8 @@ const M = {
   base: 0.86,
   head: 0.34,
   post: 0.05,
-  /** The chute: a square in the front-left corner, with low glass walls. */
-  chute: 0.28,
+  /** Wide enough for the diagonal of a tumbling prize, with low glass walls. */
+  chute: 0.31,
   chuteWall: 0.17,
 }
 const FLOOR = M.base
@@ -69,10 +70,9 @@ const FRONT = M.d / 2 + M.post
 const OUTER_W = M.w + M.post * 2
 const OUTER_D = M.d + M.post * 2
 
-/** Collision groups: the case's insides, boxes, and the room (floor, the cabinet's outside). */
+/** Collision groups: the case's insides and the boxes. */
 const G_CASE = 1
 const G_BOX = 2
-const G_ROOM = 4
 
 interface Palette {
   dark: boolean
@@ -220,16 +220,17 @@ function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, ro
   ctx.closePath()
 }
 
+const tints = new Map<string, RGB>()
 const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif'
 
 /**
  * The print on a box, from its card: the card's poster (still, never its video) or icon, and its
  * name, on the card's own background. Also a colour for the box's top and bottom.
  */
-function printOf(piece: Piece, dark: boolean): { canvas: HTMLCanvasElement, tint: RGB } {
+function printOf(piece: Piece, dark: boolean, img?: HTMLImageElement): HTMLCanvasElement {
   const el = piece.el
   const size = 256
-  const [canvas, ctx] = canvas2d(size, size)
+  const [canvas, ctx] = canvas2d(384, size)
   const surface = el.querySelector<HTMLElement>('.toy, .app, .post') ?? el
   const bg = solid(getComputedStyle(surface).backgroundColor) ?? solid(getComputedStyle(el).backgroundColor) ?? (dark
     ? [40, 38, 46] as RGB
@@ -239,9 +240,6 @@ function printOf(piece: Piece, dark: boolean): { canvas: HTMLCanvasElement, tint
     : '#f3f1ee'
   ctx.fillStyle = css(bg)
   ctx.fillRect(0, 0, size, size)
-  const img = [
-    ...el.querySelectorAll('img'),
-  ].find(i => i.complete && i.naturalWidth > 0 && i.getClientRects().length > 0)
   const name = (el.querySelector('.toy-name, .app-name, .post-text')?.textContent ?? '').trim().replace(/\s+/g, ' ')
   const pad = size * 0.08
   ctx.fillStyle = ink
@@ -283,22 +281,32 @@ function printOf(piece: Piece, dark: boolean): { canvas: HTMLCanvasElement, tint
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.12)'
   ctx.lineWidth = 4
   ctx.strokeRect(2, 2, size - 4, size - 4)
-  let tint: RGB = bg
-  if (img) {
+  ctx.translate(size, 0)
+  endsOf(ctx, (img && tints.get(img.currentSrc)) ?? bg)
+  return canvas
+}
+
+/** Sample new posters in one readback, reusing their colours across visits. */
+function posters(pieces: Piece[]): (HTMLImageElement | undefined)[] {
+  const images = pieces.map(p => Array.from(p.el.querySelectorAll('img')).find(i => i.complete && i.naturalWidth && i.getClientRects().length))
+  const fresh = images.filter((i): i is HTMLImageElement => !!i && !tints.has(i.currentSrc))
+  if (fresh.length) {
+    const [, ctx] = canvas2d(fresh.length, 1)
+    fresh.forEach((img, x) => ctx.drawImage(img, x, 0, 1, 1))
     try {
-      const [, p] = canvas2d(1, 1)
-      p.drawImage(img, 0, 0, 1, 1)
-      const [r, g, b] = p.getImageData(0, 0, 1, 1).data
-      tint = [r!, g!, b!]
+      const pixels = ctx.getImageData(0, 0, fresh.length, 1).data
+      fresh.forEach((img, x) => tints.set(img.currentSrc, [pixels[x * 4]!, pixels[x * 4 + 1]!, pixels[x * 4 + 2]!]))
     }
     catch {}
   }
-  return { canvas, tint }
+  return images
 }
 
-/** A box's top and bottom: its colour, with candy stripes and a star seal. */
-function endsOf(tint: RGB): HTMLCanvasElement {
-  const [c, ctx] = canvas2d(128, 128)
+/** A box's top and bottom share the right-hand tile in its print. */
+function endsOf(ctx: CanvasRenderingContext2D, tint: RGB): void {
+  ctx.beginPath()
+  ctx.rect(0, 0, 128, 128)
+  ctx.clip()
   ctx.fillStyle = css(tint)
   ctx.fillRect(0, 0, 128, 128)
   const light = tint[0] + tint[1] + tint[2] > 450
@@ -323,7 +331,6 @@ function endsOf(tint: RGB): HTMLCanvasElement {
   // Tape across the lid.
   ctx.fillStyle = 'rgba(255, 245, 220, 0.5)'
   ctx.fillRect(0, 56, 128, 16)
-  return c
 }
 
 function signCanvas(p: Palette): HTMLCanvasElement {
@@ -651,7 +658,6 @@ interface Box {
   size: number
   mesh: THREE.Mesh
   print: THREE.CanvasTexture
-  ends: THREE.CanvasTexture
   body: CANNON.Body | null
   /** Where the card was, on the plane the boxes start from, and its size there. */
   from: THREE.Vector3
@@ -663,7 +669,7 @@ interface Box {
   /** When it last made a sound. */
   knocked: number
   /** Once won: its way from the prize door to its place on a pile beside the machine. */
-  flight: { from: THREE.Vector3, to: THREE.Vector3, t: number, yaw: number, landed: boolean } | null
+  flight: { from: THREE.Vector3, to: THREE.Vector3, start: number, yaw: number, landed: boolean } | null
 }
 
 function ease(t: number): number {
@@ -682,14 +688,19 @@ const lim = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min
 const claw: Egg = {
   id: 'claw',
   hint: 'eggHintClaw',
-  start(stage) {
+  touchHint: 'eggHintTouchClaw',
+  async start(stage) {
     const { width: W, height: H } = stage
     const pieces = stage.pieces(['card'])
     let dark = stage.dark
     let pal = dark
       ? PALETTES.dark
       : PALETTES.light
-    const sfx = new Sfx()
+    if (!pieces.length) {
+      stage.end()
+      return
+    }
+    const sfx = stage.sfx()
     sfx.coin()
 
     // The egg button stays above the machine (it puts the page back); the rest of the bar goes.
@@ -701,30 +712,76 @@ const claw: Egg = {
     const canvas = document.createElement('canvas')
     canvas.className = 'egg-layer'
     canvas.setAttribute('aria-hidden', 'true')
-    canvas.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;pointer-events:none;z-index:70;opacity:0;transition:opacity 0.35s ease;`
+    canvas.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;touch-action:none;z-index:70;opacity:0;transition:opacity 0.35s ease;`
     document.body.append(canvas)
-    requestAnimationFrame(() => requestAnimationFrame(() => canvas.style.opacity = '1'))
 
+    const rich = stage.maxDpr === 2 && !stage.reduced
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: !rich, powerPreference: 'default' })
     }
-    catch (error) {
+    catch {
       canvas.remove()
-      sfx.dispose()
-      throw error
+      return stage.end()
     }
-    const ratio = Math.min(devicePixelRatio || 1, 1.75)
+    const ratio = Math.min(devicePixelRatio || 1, stage.maxDpr, 1.5, Math.sqrt((rich ? 2900000 : 1750000) / (W * H)))
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    renderer.shadowMap.autoUpdate = false
+    renderer.shadowMap.needsUpdate = true
 
     const scene = new THREE.Scene()
-    const pmrem = new THREE.PMREMGenerator(renderer)
-    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    scene.environment = env
+    const textures: THREE.Texture[] = []
+    let freed = false
+    const hdr = renderer.extensions.has('EXT_color_buffer_float')
+    const composer = rich && hdr
+      ? new EffectComposer(renderer)
+      : null
+    let env: THREE.WebGLCubeRenderTarget | null = null
+    // Register before yielding. An early Escape or a shader failure also owns this cleanup.
+    function free(): void {
+      if (freed)
+        return
+      freed = true
+      canvas.remove()
+      scene.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          if (o instanceof THREE.InstancedMesh)
+            o.dispose()
+          o.geometry.dispose()
+          for (const m of [o.material].flat())
+            (m as THREE.Material).dispose()
+        }
+        if (o instanceof THREE.DirectionalLight)
+          o.shadow.dispose()
+      })
+      for (const t of textures)
+        t.dispose()
+      env?.dispose()
+      for (const pass of composer?.passes ?? [])
+        pass.dispose()
+      composer?.dispose()
+      renderer.dispose()
+    }
+    stage.signal.addEventListener('abort', free, { once: true })
+    if (hdr) {
+      const pmrem = new THREE.PMREMGenerator(renderer)
+      const room = new RoomEnvironment()
+      try {
+        env = pmrem.fromScene(room)
+        scene.environment = env.texture
+      }
+      finally {
+        room.dispose()
+        pmrem.dispose()
+      }
+    }
+    await stage.wait(0)
+    if (stage.ended)
+      return
     const camera = new THREE.PerspectiveCamera(TUNE.fov, W / H, 0.02, 40)
     scene.add(camera)
 
@@ -769,15 +826,35 @@ const claw: Egg = {
     } | null = null
 
     // Glow for the bulbs and neon, after the scene; tone mapping last.
-    const composer = new EffectComposer(renderer)
-    composer.setPixelRatio(ratio)
-    composer.setSize(W, H)
-    composer.addPass(new RenderPass(scene, camera))
-    const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.5, 0.2, 0.9)
-    composer.addPass(bloom)
-    composer.addPass(new OutputPass())
+    const fxaa = composer && new FXAAPass()
+    const bloom = composer
+      ? new UnrealBloomPass(new THREE.Vector2(W, H), 0.5, 0.2, 0.9)
+      : null
+    if (composer && bloom && fxaa) {
+      composer.addPass(new RenderPass(scene, camera))
+      composer.addPass(bloom)
+      // The soft glow does not need the resolution of a printed prize.
+      bloom.setSize(W * 0.75, H * 0.75)
+      composer.addPass(new OutputPass())
+      composer.addPass(fxaa)
+    }
+    const arcade = makeRoom(dark)
+    scene.add(arcade.group)
+    textures.push(...arcade.textures)
+    const fog = new THREE.Fog(0, 5, 12)
+    scene.fog = fog
+    const draw = (dt: number): void => {
+      arcade.view(camera.position)
+      // Keep the cabinets clear when the camera backs away on a narrow screen.
+      const distance = Math.max(0, camera.position.length() - 4)
+      fog.near = 4.7 + distance
+      fog.far = 12 + distance
+      if (composer)
+        composer.render(dt)
+      else
+        renderer.render(scene, camera)
+    }
 
-    const textures: THREE.Texture[] = []
     const tex = (c: HTMLCanvasElement): THREE.CanvasTexture => {
       const t = texture(c)
       textures.push(t)
@@ -787,46 +864,82 @@ const claw: Egg = {
     // ———— Room and light ————
     const roomColor = new THREE.Color()
     scene.background = roomColor
-    scene.fog = new THREE.Fog(roomColor, 6, 14)
     const carpetTex = tex(carpetCanvas(pal))
     carpetTex.wrapS = carpetTex.wrapT = THREE.RepeatWrapping
     carpetTex.repeat.set(14, 14)
-    const floorMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.95 })
+    // Soft pools of colour from the three cabinets. The map spans eight metres of carpet.
+    const [spill, ctx] = canvas2d(256, 256)
+    ctx.translate(128, 128)
+    ctx.scale(32, 32)
+    ctx.globalCompositeOperation = 'lighter'
+    for (const [x, z, color] of [
+      [-1.82, -0.85, '#46ebff'],
+      [1.82, -0.85, '#cc78ff'],
+      [0, 0.42, '#ff5375'],
+    ] as const) {
+      const light = ctx.createRadialGradient(x, z, 0, x, z, 1.53)
+      light.addColorStop(0, color)
+      light.addColorStop(1, 'transparent')
+      ctx.fillStyle = light
+      ctx.fillRect(x - 1.53, z - 1.53, 3.06, 3.06)
+    }
+    const spillTex = tex(spill)
+    spillTex.repeat.setScalar(30 / 8)
+    spillTex.center.setScalar(0.5)
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: carpetTex,
+      roughness: 0.95,
+      emissiveMap: spillTex,
+      emissive: 0xFFFFFF,
+    })
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), floorMat)
     ground.rotation.x = -Math.PI / 2
     ground.receiveShadow = true
     scene.add(ground)
-    const wallMat = new THREE.MeshStandardMaterial({ roughness: 0.95 })
-    const roomWall = new THREE.Mesh(new THREE.PlaneGeometry(30, 12), wallMat)
-    roomWall.position.set(0, 6, -1.6)
-    roomWall.receiveShadow = true
-    scene.add(roomWall)
-    // Skirting board, and a neon line along the wall.
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(30, 0.12, 0.03), new THREE.MeshStandardMaterial({ color: 0x2A2230, roughness: 0.5 }))
-    skirt.position.set(0, 0.06, -1.585)
-    scene.add(skirt)
-    const wallNeon = new THREE.Mesh(new THREE.BoxGeometry(30, 0.012, 0.012), neon('#ff4fa3', 1.6))
-    wallNeon.position.set(0, 2.4, -1.58)
-    scene.add(wallNeon)
-    const wallNeon2 = new THREE.Mesh(new THREE.BoxGeometry(30, 0.012, 0.012), neon('#3ee0ff', 1.6))
-    wallNeon2.position.set(0, 2.33, -1.58)
-    scene.add(wallNeon2)
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: tex(contactShadow()),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      opacity: 0.51,
+    })
+    const shadowGeo = new THREE.PlaneGeometry(1, 1)
+    // Recess the side machines so the controls never block the play area at full yaw.
+    const neighbours = [-1, 1].map((side) => {
+      const cabinet = makeNeighbour(side < 0, dark)
+      cabinet.group.position.set(side * 1.82, 0, -1.32)
+      cabinet.group.rotation.y = -side * 0.14
+      scene.add(cabinet.group)
+      return cabinet
+    })
+    for (const machine of [null, ...neighbours]) {
+      const contact = new THREE.Mesh(shadowGeo, shadowMat)
+      contact.rotation.x = -Math.PI / 2
+      if (machine) {
+        contact.position.copy(machine.group.position)
+        contact.rotation.z = machine.group.rotation.y
+      }
+      contact.position.y = 0.003
+      contact.scale.set(machine ? 1.68 : 2.36, 1.64, 1)
+      scene.add(contact)
+    }
 
     const hemi = new THREE.HemisphereLight(0xFFFFFF, 0x886677, 1)
     scene.add(hemi)
     const sun = new THREE.DirectionalLight(0xFFF4E8, 2)
     sun.position.set(1.6, 4.2, 3.2)
     sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
-    sun.shadow.camera.left = -2
-    sun.shadow.camera.right = 2
-    sun.shadow.camera.top = 2.6
+    const shadowSize = rich ? 1536 : 1024
+    sun.shadow.mapSize.set(shadowSize, shadowSize)
+    sun.shadow.camera.left = -2.5
+    sun.shadow.camera.right = 3.1
+    sun.shadow.camera.top = 3.6
     sun.shadow.camera.bottom = -1.2
     sun.shadow.camera.near = 1
     sun.shadow.camera.far = 9
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.01
-    sun.shadow.radius = 4
+    sun.shadow.radius = 5
     scene.add(sun)
     // The case's own light, under the head.
     // A spot pointing down, so it lights the prizes and not the ceiling it hangs from.
@@ -836,9 +949,13 @@ const claw: Egg = {
     scene.add(lamp, lamp.target)
 
     // ———— The machine ————
-    const bodyMat = new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 })
+    const bodyMat = new THREE.MeshPhysicalMaterial({ roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.26 })
     const trimMat = new THREE.MeshStandardMaterial({ roughness: 0.35 })
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xE2E5EA, metalness: 1, roughness: 0.18 })
+    const chrome = new THREE.MeshStandardMaterial({
+      color: 0xE2E5EA,
+      metalness: hdr ? 1 : 0.45,
+      roughness: 0.18,
+    })
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1A1418, roughness: 0.55 })
     const rubber = new THREE.MeshStandardMaterial({ color: 0x18161A, roughness: 0.9 })
     const glass = new THREE.MeshPhysicalMaterial({
@@ -892,8 +1009,9 @@ const claw: Egg = {
       side.rotation.y = Math.PI / 2
       side.renderOrder = 2
     }
+    const glareMap = tex(glareCanvas())
     const glareMat = new THREE.MeshBasicMaterial({
-      map: tex(glareCanvas()),
+      map: glareMap,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -905,9 +1023,9 @@ const claw: Egg = {
       sheen.rotation.y = Math.PI / 2
       sheen.renderOrder = 3
     }
+    for (const mat of [glareMat, glass])
+      mat.forceSinglePass = true
     const backTex = tex(backCanvas(pal))
-    backTex.wrapS = backTex.wrapT = THREE.RepeatWrapping
-    backTex.repeat.set(2, 2)
     const backMat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.8 })
     add(new THREE.PlaneGeometry(M.w, M.h), backMat, 0, FLOOR + M.h / 2, -M.d / 2 + 0.001)
     // A light panel under the head, and a strip light along its front.
@@ -989,14 +1107,17 @@ const claw: Egg = {
     const bulbGeo = new THREE.SphereGeometry(0.012, 12, 8)
     const socketGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.008, 12)
     {
-      let i = 0
       const y0 = TOP + 0.04
       const y1 = TOP + M.head - 0.04
       const x0 = -OUTER_W / 2 + 0.04
       const x1 = OUTER_W / 2 - 0.04
+      const bulbs = bulbMats.map(m => new THREE.InstancedMesh(bulbGeo, m, 16))
+      const sockets = new THREE.InstancedMesh(socketGeo, chrome, 46)
+      const matrix = new THREE.Matrix4()
+      let i = 0
       const bulb = (x: number, y: number): void => {
-        add(bulbGeo, bulbMats[i++ % 3]!, x, y, FRONT + 0.008, false)
-        add(socketGeo, chrome, x, y, FRONT + 0.003, false).rotation.x = Math.PI / 2
+        bulbs[i % 3]!.setMatrixAt(Math.floor(i / 3), matrix.makeTranslation(x, y, FRONT + 0.008))
+        sockets.setMatrixAt(i++, matrix.makeRotationX(Math.PI / 2).setPosition(x, y, FRONT + 0.003))
       }
       for (let x = x0; x <= x1 + 1e-6; x += (x1 - x0) / 18) {
         bulb(x, y1)
@@ -1006,6 +1127,8 @@ const claw: Egg = {
         bulb(x0, y)
         bulb(x1, y)
       }
+      bulbs.forEach((bulb, j) => bulb.count = Math.ceil((i - j) / 3))
+      machine.add(...bulbs, sockets)
     }
     const starShape = new THREE.Shape()
     for (let i = 0; i < 10; i++) {
@@ -1150,16 +1273,53 @@ const claw: Egg = {
         add(new THREE.CylinderGeometry(0.03, 0.035, 0.04, 16), rubber, sx * (OUTER_W / 2 - 0.06), 0.02, sz * (OUTER_D / 2 - 0.06))
     }
 
-    // Prize tables either side of the machine, at the height of the control panel.
+    // Cantilevered prize trays. The two non-slip pads on each side end exactly at SHELF.
     const SHELF = 0.8
     const tableW = 0.26
     const tableX = OUTER_W / 2 + 0.012 + tableW / 2
-    for (const sx of [-1, 1]) {
-      add(new RoundedBoxGeometry(tableW, SHELF - 0.03, 0.5, 3, 0.02), bodyMat, sx * tableX, (SHELF - 0.03) / 2, 0.05)
-      add(new RoundedBoxGeometry(tableW + 0.03, 0.03, 0.53, 3, 0.01), trimMat, sx * tableX, SHELF - 0.015, 0.05)
-      add(new THREE.BoxGeometry(tableW + 0.02, 0.008, 0.008), neon(sx < 0
-        ? '#3ee0ff'
-        : '#ff4fa3'), sx * tableX, SHELF - 0.034, 0.32, false)
+    {
+      const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
+      const part = (mat: THREE.Material, geo: THREE.BufferGeometry, x: number, y: number, z: number): void => {
+        const batch = batches.get(mat) ?? []
+        batch.push(geo.translate(x, y, z))
+        batches.set(mat, batch)
+      }
+      for (const sx of [-1, 1]) {
+        const x = sx * tableX
+        const wall = sx * OUTER_W / 2
+        const light = neon(sx < 0
+          ? '#3ee0ff'
+          : '#ff4fa3')
+        // A continuous diffuser sandwiched between the enamel rim and the painted apron.
+        part(trimMat, new RoundedBoxGeometry(tableW + 0.03, 0.018, 0.53, 2, 0.008), x, SHELF - 0.014, 0.05)
+        part(light, new RoundedBoxGeometry(tableW + 0.024, 0.012, 0.524, 1, 0.004), x, SHELF - 0.027, 0.05)
+        part(bodyMat, new RoundedBoxGeometry(tableW + 0.03, 0.03, 0.53, 2, 0.012), x, SHELF - 0.045, 0.05)
+        part(chrome, new RoundedBoxGeometry(tableW + 0.014, 0.009, 0.514, 1, 0.004), x, SHELF - 0.059, 0.05)
+        for (const sz of [-1, 1]) {
+          part(rubber, new RoundedBoxGeometry(tableW - 0.02, 0.008, 0.22, 1, 0.004), x, SHELF - 0.004, 0.05 + sz * 0.119)
+          // Wall shoe, horizontal rail and diagonal brace with capped hinge pins.
+          const z = 0.05 + sz * 0.233
+          part(chrome, new RoundedBoxGeometry(0.024, 0.22, 0.06, 1, 0.006), wall + sx * 0.01, SHELF - 0.17, z)
+          part(trimMat, new RoundedBoxGeometry(0.248, 0.03, 0.038, 1, 0.007), wall + sx * 0.136, SHELF - 0.077, z)
+          const bottom = new THREE.Vector2(wall + sx * 0.026, SHELF - 0.24)
+          const top = new THREE.Vector2(wall + sx * 0.217, SHELF - 0.09)
+          const brace = new RoundedBoxGeometry(bottom.distanceTo(top), 0.031, 0.028, 1, 0.007)
+          brace.rotateZ(Math.atan2(top.y - bottom.y, top.x - bottom.x))
+          part(trimMat, brace, (top.x + bottom.x) / 2, (top.y + bottom.y) / 2, z)
+          for (const joint of [bottom, top]) {
+            const pivot = new THREE.CylinderGeometry(0.022, 0.022, 0.046, 14).rotateX(Math.PI / 2)
+            const pin = new THREE.CylinderGeometry(0.01, 0.01, 0.052, 10).rotateX(Math.PI / 2)
+            part(bodyMat, pivot.toNonIndexed(), joint.x, joint.y, z)
+            part(chrome, pin.toNonIndexed(), joint.x, joint.y, z)
+          }
+        }
+      }
+      // Both sides share one draw per finish. add() keeps the merged meshes in machine's cleanup.
+      for (const [mat, parts] of batches) {
+        add(mergeGeometries(parts)!, mat, 0, 0, 0, mat === bodyMat || mat === trimMat)
+        for (const geo of parts)
+          geo.dispose()
+      }
     }
     /** How high each pile's two columns are, left (-1) and right (1). */
     const piles = new Map<number, [number, number]>([
@@ -1208,8 +1368,8 @@ const claw: Egg = {
 
     // The claw: a hub on a coiled spring, three hinged prongs with rubber tips, scaled to the boxes.
     const clawK = mid / 0.13
-    const U1 = 0.09
-    const U2 = 0.085
+    const U1 = UPPER
+    const U2 = LOWER
     const SPRING = 0.05
     const hub = new THREE.Group()
     hub.scale.setScalar(clawK)
@@ -1230,7 +1390,7 @@ const claw: Egg = {
     const armGeo = new THREE.BoxGeometry(0.014, 1, 0.012)
     for (let i = 0; i < 3; i++) {
       const g = new THREE.Group()
-      g.rotation.y = i * Math.PI * 2 / 3 + Math.PI / 3
+      g.rotation.y = fingers[i]!.angle
       hub.add(g)
       const pivot = new THREE.Group()
       pivot.position.set(0, -0.025, 0.036)
@@ -1251,35 +1411,36 @@ const claw: Egg = {
       tip.rotation.x = 1.1
       prongs.push({ pivot, elbow })
     }
-    const pose = (open: number): { spread: number, inward: number } => ({
-      spread: lerp(0.22, 0.9, open),
-      inward: lerp(0.62, 0.05, open),
-    })
-    /** How far below the hub's centre the prong tips reach. */
-    const reach = (open: number): number => {
-      const { spread, inward } = pose(open)
-      return (0.025 + Math.cos(spread) * U1 + Math.cos(spread - inward) * U2 + 0.012) * clawK
-    }
-
-    // ———— Boxes ————
+    // Each box shares one geometry, one material per project and one draw per pass.
     const boxGeo = new THREE.BoxGeometry(1, 1, 1)
+    const uv = boxGeo.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) {
+      const lid = i >= 8 && i < 16
+      const tile = lid ? 128 : 256
+      uv.setXY(i, ((lid ? 256 : 0) + 2 + uv.getX(i) * (tile - 4)) / 384, 1 - (2 + (1 - uv.getY(i)) * (tile - 4)) / 256)
+    }
+    boxGeo.clearGroups()
+    await stage.wait(0)
+    if (stage.ended)
+      return
+    const images = posters(pieces)
     const boxes: Box[] = pieces.map((piece, i) => {
-      const { canvas: print, tint } = printOf(piece, dark)
-      const printTex = tex(print)
-      const endsTex = tex(endsOf(tint))
-      const side = new THREE.MeshStandardMaterial({ map: printTex, roughness: 0.5 })
-      const ends = new THREE.MeshStandardMaterial({ map: endsTex, roughness: 0.55 })
-      const mesh = new THREE.Mesh(boxGeo, [side, side, ends, ends, side, side])
+      const printTex = tex(printOf(piece, dark, images[i]))
+      const mesh = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ map: printTex, roughness: 0.5 }))
       mesh.castShadow = mesh.receiveShadow = true
       mesh.renderOrder = 10
       scene.add(mesh)
       const h = piece.home
       const from = new THREE.Vector3((h.x - W / 2) * perPx, FLOOR + M.h / 2 - (h.y - H / 2) * perPx, 0)
       const size = boxSizes[i]!
-      // In the case, clear of the chute, at a random depth so they don't line up.
-      let x = lim(from.x, -M.w / 2 + size * 0.6, M.w / 2 - size * 0.6)
+      // Mobile rows often have the same centre. Stagger them across the case
+      // and keep the front-left chute clear while allowing prizes behind it.
+      const stagger = aspect < 0.9
+        ? (i * 3 % 5 - 2) * 0.14
+        : 0
+      let x = lim(from.x + stagger, -M.w / 2 + size * 0.6, M.w / 2 - size * 0.6)
       const z = rand(-M.d / 2 + size * 0.6, M.d / 2 - size * 0.6)
-      if (x < -M.w / 2 + M.chute + size * 0.7)
+      if (x < -M.w / 2 + M.chute + size * 0.7 && z > M.d / 2 - M.chute - size * 0.7)
         x = -M.w / 2 + M.chute + size * 0.7 + Math.random() * 0.12
       const spawn = new THREE.Vector3(x, lim(from.y + 0.15, FLOOR + size, TOP - size), z)
       return {
@@ -1287,7 +1448,6 @@ const claw: Egg = {
         size,
         mesh,
         print: printTex,
-        ends: endsTex,
         body: null,
         from,
         fromW: h.w * perPx,
@@ -1329,12 +1489,7 @@ const claw: Egg = {
     fixed(M.w, T, M.d, 0, TOP + T, 0, G_CASE)
     fixed(0.004, M.chuteWall / 2, M.chute / 2, -M.w / 2 + M.chute, FLOOR + M.chuteWall / 2, CHUTE_Z, G_CASE)
     fixed(M.chute / 2, M.chuteWall / 2, 0.004, CHUTE_X, FLOOR + M.chuteWall / 2, M.d / 2 - M.chute, G_CASE)
-    // Outside: the room's floor and the cabinet, for prizes to land on and bump into.
-    fixed(15, T, 15, 0, -T, 0, G_ROOM)
-    fixed(OUTER_W / 2, (TOP + M.head) / 2, OUTER_D / 2, 0, (TOP + M.head) / 2, 0, G_ROOM)
-    fixed(OUTER_W / 2, 0.04, 0.12, 0, M.base - 0.05, FRONT + 0.09, G_ROOM)
-
-    let time = 0
+    let time = stage.reduced ? TUNE.pull[1] : 0
     let knocks = 0
     let physics = false
     function fill(): void {
@@ -1379,59 +1534,56 @@ const claw: Egg = {
     let open = 1
     let timer = 0
     let tried = false
-    let flapKick = 0
-    let target: { box: Box, hold: boolean } | null = null
+    let prizeAt = -Infinity
+    const DOOR_DELAY = 0.38
+    let target: { box: Box, stops: number[] } | null = null
     /** A box clicked in the case: the claw goes over it and drops by itself. Steering cancels it. */
     let aim: Box | null = null
-    let held: { box: Box, offset: CANNON.Vec3, slip: number } | null = null
+    let held: { box: Box, grip: Grip } | null = null
     const keys = new Set<string>()
-    const margin = 0.06 * clawK
-
+    const margin = 0.075 * clawK
     const horizontal = (b: CANNON.Body): number => Math.hypot(b.position.x - pos.x, b.position.z - pos.z)
-    /** How low the hub can go here: tips to the floor, or part way down the box below. */
+    /** Land over the highest box beneath the hub, even if a lower one is a closer match. */
     function lowest(): number {
-      let y = FLOOR + 0.01
+      let y = FLOOR + 0.018
       for (const box of boxes) {
         const b = box.body
-        if (!b || box.won || held?.box === box)
+        if (!b || box.won)
           continue
-        if (horizontal(b) < box.size * 0.55 + 0.03 * clawK)
-          y = Math.max(y, b.aabb.upperBound.y - box.size * 0.4)
+        if (horizontal(b) <= box.size * 0.59)
+          y = Math.max(y, b.position.y + 0.01)
       }
-      return y + reach(1)
+      return Math.min(rest, y + 0.19 * clawK)
     }
     function pick(): typeof target {
-      const tips = pos.y - reach(0.4)
-      let best: Box | null = null
+      let best: typeof target = null
       let bestD = Infinity
       for (const box of boxes) {
         const b = box.body
         if (!b || box.won)
           continue
         const d = horizontal(b)
-        if (d > box.size * 0.6 || tips > b.aabb.upperBound.y + 0.01 || tips < b.aabb.lowerBound.y - 0.02)
+        if (d > box.size * 0.59 || d >= bestD || Math.abs(pos.y - 0.19 * clawK - b.position.y) > box.size * 0.45)
           continue
-        if (d < bestD) {
-          best = box
+        const stops = contacts(b, box.size, pos, clawK, M.w, M.d)
+        if (stops.some(Boolean)) {
+          best = { box, stops }
           bestD = d
         }
       }
-      if (!best)
-        return null
-      return {
-        box: best,
-        hold: Math.random() < TUNE.grip * (1 - 0.6 * bestD / (best.size * 0.6)),
-      }
+      return best
     }
     function letGo(): void {
-      if (!held)
-        return
-      const b = held.box.body!
-      b.type = CANNON.Body.DYNAMIC
-      b.velocity.set(vel.x, 0, vel.y)
-      b.wakeUp()
       held = null
+      target = null
     }
+    world.addEventListener('preStep', () => {
+      if (held && !held.grip.hold(pos, held.box.size)) {
+        letGo()
+        open = 0.7
+        sfx.clack(true)
+      }
+    })
     function drop(): void {
       if (state !== 'idle')
         return
@@ -1453,6 +1605,8 @@ const claw: Egg = {
     ])
     stage.on(window, 'keydown', (e) => {
       const key = e.key.toLowerCase()
+      if (e.target instanceof Element && (e.target.closest('#sound') || (key === 'enter' && e.target.closest('#egg'))))
+        return
       if (key === ' ' || key === 'enter') {
         e.preventDefault()
         aim = null
@@ -1472,12 +1626,16 @@ const claw: Egg = {
     stage.on(window, 'blur', () => keys.clear())
     // Dragging turns the view a little; the wheel moves it in and out a little.
     let yaw = 0
-    let pitch = 0
+    let pitch = 0.065
     let zoom = 1
+    let manual = false
+    let framing = 0
+    let lastSteer = -Infinity
+    let follow = 0
     let drag: { x: number, y: number, yaw: number, pitch: number, id: number } | null = null
     stage.style(document.body, { cursor: 'grab' })
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('#egg, #sound')))
+      if (leaving || e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('#egg, #sound')))
         return
       e.preventDefault()
       drag = {
@@ -1492,6 +1650,9 @@ const claw: Egg = {
     stage.on(window, 'pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id)
         return
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5)
+        return
+      manual = true
       yaw = lim(drag.yaw - (e.clientX - drag.x) * 0.004, -TUNE.yaw, TUNE.yaw)
       pitch = lim(drag.pitch + (e.clientY - drag.y) * 0.003, TUNE.pitch[0], TUNE.pitch[1])
     })
@@ -1499,10 +1660,11 @@ const claw: Egg = {
       drag = null
       document.body.style.cursor = 'grab'
     }
-    stage.on(window, 'pointerup', endDrag)
     stage.on(window, 'pointercancel', endDrag)
+    stage.on(window, 'blur', endDrag)
     stage.on(window, 'wheel', (e) => {
-      zoom = lim(zoom * (1 + e.deltaY * 0.0012), 0.8, 1.4)
+      manual = true
+      zoom = lim(zoom * (1 + e.deltaY * 0.0012), 0.55, 1.55)
     })
 
     // ———— The screen on the back panel ————
@@ -1565,10 +1727,14 @@ const claw: Egg = {
         ? '?gl'
         : ''}`
     }
-    function show(box: Box | null): void {
+    function show(box: Box | null, replay = false): void {
       if (leaving)
         return
       const src = box && videoOf(box)
+      if (replay && src && box === showing) {
+        film.currentTime = 0
+        return
+      }
       if (!box || !src || box === showing) {
         showing = null
         film.pause()
@@ -1577,32 +1743,43 @@ const claw: Egg = {
       showing = box
       filmMat.opacity = 0
       film.src = src
-      film.play().catch(() => {})
-      sfx.press()
+      film.play().catch(() => {
+        if (box === showing && film.paused)
+          showing = null
+      })
+      if (!replay)
+        sfx.press()
     }
-    film.addEventListener('playing', () => screen.visible = true)
+    film.addEventListener('playing', () => screen.visible = !!showing)
+    stage.on(document, 'visibilitychange', () => {
+      if (!showing || leaving)
+        return
+      if (document.hidden)
+        film.pause()
+      else
+        film.play().catch(() => {})
+    })
 
+    const meshes = boxes.map(b => b.mesh)
     const ray = new THREE.Raycaster()
     const ndc = new THREE.Vector2()
     function boxAt(x: number, y: number): Box | null {
       ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1)
       ray.setFromCamera(ndc, camera)
-      const hit = ray.intersectObjects(boxes.map(b => b.mesh), false)[0]
+      const hit = ray.intersectObjects(meshes, false).find(h => h.object.visible)
       return boxes.find(b => b.mesh === hit?.object) ?? null
     }
-    let press: { x: number, y: number } | null = null
-    stage.on(window, 'pointerdown', (e) => {
-      press = { x: e.clientX, y: e.clientY }
-    })
     stage.on(window, 'pointerup', (e) => {
-      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5 && !(e.target instanceof Element && e.target.closest('#egg, #sound'))) {
+      if (!drag || e.pointerId !== drag.id)
+        return
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5 && !(e.target instanceof Element && e.target.closest('#egg, #sound'))) {
         const box = boxAt(e.clientX, e.clientY)
         // One still in the case: go and get it (and play its video meanwhile).
         if (box && box.body && !box.won && !leaving)
           aim = box
         show(box)
       }
-      press = null
+      endDrag()
     })
     stage.on(window, 'pointermove', (e) => {
       if (drag || e.pointerType !== 'mouse')
@@ -1643,7 +1820,7 @@ const claw: Egg = {
     }
 
     function update(dt: number): void {
-      vel.multiplyScalar(0.8)
+      vel.multiplyScalar(Math.exp(-13 * dt))
       const was = pos.y
       switch (state) {
         case 'intro':
@@ -1683,34 +1860,29 @@ const claw: Egg = {
         }
         case 'close':
           timer += dt
-          open = Math.max(target?.hold
-            ? 0.45
-            : 0, 1 - timer / TUNE.close)
+          open = Math.max(0, 1 - timer / TUNE.close)
           if (timer >= TUNE.close) {
-            if (target?.hold) {
-              const b = target.box.body!
-              b.type = CANNON.Body.KINEMATIC
-              b.velocity.setZero()
-              b.angularVelocity.setZero()
-              b.wakeUp()
-              held = {
-                box: target.box,
-                offset: new CANNON.Vec3(b.position.x - pos.x, b.position.y - pos.y, b.position.z - pos.z),
-                slip: Math.random() < TUNE.slip
-                  ? time + rand(0.3, 1.2)
-                  : Infinity,
+            if (target && !target.box.won) {
+              const box = target.box
+              // The pile might have settled further during closing.
+              const stops = contacts(box.body!, box.size, pos, clawK, M.w, M.d)
+              const touches = stops.filter(Boolean).length
+              if (touches >= 2) {
+                target.stops = stops
+                held = {
+                  box,
+                  grip: new Grip(box.body!, box.size, pos, touches),
+                }
+              }
+              else {
+                target = null
               }
             }
-            target = null
             state = 'up'
           }
           break
         case 'up':
           pos.y = Math.min(rest, pos.y + TUNE.lift * dt)
-          if (held && time > held.slip) {
-            letGo()
-            open = 0.7
-          }
           if (pos.y >= rest) {
             state = held
               ? 'carry'
@@ -1719,8 +1891,6 @@ const claw: Egg = {
           }
           break
         case 'carry':
-          if (held && time > held.slip)
-            letGo()
           if (moveTo(CHUTE_X, CHUTE_Z, TUNE.move * 0.8, dt)) {
             state = 'open'
             timer = 0
@@ -1735,7 +1905,7 @@ const claw: Egg = {
           }
           timer += dt
           open = Math.min(1, open + dt / 0.35)
-          if (timer > 0.06)
+          if (timer > 0.2)
             letGo()
           if (timer >= 0.8) {
             state = 'idle'
@@ -1750,30 +1920,54 @@ const claw: Egg = {
     }
 
     // ———— Camera and theme ————
-    // Face on, close to the glass: from just under the head down to the control panel's buttons,
-    // the prize tables either side as far as the screen is wide.
-    const viewLow = SHELF - 0.14
-    const viewHigh = TOP + 0.04
-    // The view orbits the machine's middle, so turning it 90° lines up with a side.
-    const endAt = new THREE.Vector3(0, (viewLow + viewHigh) / 2, 0)
-    const endDist = M.d / 2 + Math.max((viewHigh - viewLow) / (2 * tanH), (OUTER_W + 2 * (0.012 + tableW) + 0.04) / (2 * tanH * aspect))
+    // The wide shot shows the marquee and feet. When playing, move close enough
+    // to see the pile even in portrait. Orbiting or zooming keeps that framing.
+    const fullDist = FRONT + Math.max(1.35 / tanH, 0.86 / (tanH * aspect))
+    const playDist = FRONT + Math.max(0.63 / tanH, 0.56 / (tanH * aspect))
+    const prizeDist = FRONT + Math.max(0.9 / tanH, 0.88 / (tanH * aspect))
+    const endAt = new THREE.Vector3()
     const endEye = new THREE.Vector3()
     const eye = new THREE.Vector3()
     const at = new THREE.Vector3()
+    function view(dt: number): void {
+      if (!manual && !stage.reduced) {
+        const prizeAge = time - prizeAt
+        if (keys.size)
+          lastSteer = time
+        const closer = !!(time - lastSteer < 1.25 || aim || (state !== 'intro' && state !== 'idle'))
+        const approach = 1 - Math.exp(-dt * (closer ? 4 : 1.9))
+        framing = lerp(framing, closer ? 1 : 0, approach)
+        follow = smooth(0, DOOR_DELAY, prizeAge) * (1 - smooth(1.15, 1.95, prizeAge))
+        pitch = lerp(0.065 + framing * 0.145, 0.055, follow)
+      }
+      // Make space for the nearer cabinet at an oblique angle, keeping the main playfield
+      // centred when zoomed in or playing on a narrow portrait screen.
+      const orbit = smooth(0.45, 1.25, Math.abs(yaw)) * (1 - framing) * smooth(0.6, 1, zoom)
+      const pan = orbit * Math.sign(yaw) * 0.61 * smooth(0.72, 1.1, aspect)
+      const d = Math.max(1.45, lerp(lerp(fullDist, playDist, framing), prizeDist, follow) * zoom * (1 + 0.105 * orbit))
+      endAt.set(pan * Math.cos(yaw), lerp(1.21 + 0.075 * framing, 0.82, follow), -pan * Math.sin(yaw))
+      endEye.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.max(0.12, endAt.y + Math.sin(pitch) * d), Math.cos(yaw) * Math.cos(pitch) * d)
+      const k = ease(smooth(TUNE.pull[0], TUNE.pull[1], time))
+      eye.lerpVectors(startEye, endEye, k)
+      at.lerpVectors(startAt, endAt, k)
+      camera.position.copy(eye)
+      camera.lookAt(at)
+      glareMap.repeat.set(0.82, 0.94)
+      glareMap.offset.set(0.09 + Math.sin(yaw) * 0.08, 0.03 - pitch * 0.07)
+    }
 
     function applyTheme(): void {
       pal = dark
         ? PALETTES.dark
         : PALETTES.light
       roomColor.set(pal.room)
-      wallMat.color.set(pal.room).offsetHSL(0, 0, dark
-        ? 0.03
-        : -0.02)
+      fog.color.copy(roomColor)
       bodyMat.color.set(pal.body)
       trimMat.color.set(pal.trim)
       hemi.intensity = pal.hemi
       sun.intensity = pal.sun
       lamp.intensity = pal.light
+      floorMat.emissiveIntensity = dark ? 0.16 : 0.035
       glareMat.opacity = pal.glare * (1 - cover)
       paintBackdrop()
       scene.traverse((o) => {
@@ -1783,27 +1977,29 @@ const claw: Egg = {
       })
       renderer.toneMappingExposure = pal.exposure
       scene.environmentIntensity = pal.env
-      bloom.strength = pal.bloom[0]
-      bloom.threshold = pal.bloom[1]
+      if (bloom) {
+        bloom.strength = pal.bloom[0]
+        bloom.threshold = pal.bloom[1]
+      }
+    }
+    applyTheme()
+    stage.theme((now) => {
+      dark = now
+      applyTheme()
+      arcade.setDark(dark)
+      neighbours.forEach(cabinet => cabinet.setDark(dark))
       repaint(signTex, signCanvas(pal))
       repaint(backTex, backCanvas(pal))
       repaint(feltTex, feltCanvas(pal))
       repaint(carpetTex, carpetCanvas(pal))
       repaint(sideTex, sideCanvas(pal))
       repaint(bannerTex, bannerCanvas(pal))
-    }
-    applyTheme()
-    stage.theme((now) => {
-      dark = now
-      applyTheme()
-      // Posters swap with the theme; give them a moment to load.
-      setTimeout(() => {
-        for (const box of boxes) {
-          const { canvas: print, tint } = printOf(box.piece, dark)
-          repaint(box.print, print)
-          repaint(box.ends, endsOf(tint))
+      void stage.wait(0.35).then(() => {
+        if (!stage.ended && !leaving && !freed) {
+          const fresh = posters(pieces)
+          boxes.forEach((box, i) => repaint(box.print, printOf(box.piece, dark, fresh[i])))
         }
-      }, 350)
+      })
     })
 
     function setCover(v: number): void {
@@ -1812,6 +2008,8 @@ const claw: Egg = {
       backdrop.visible = v > 0.001
       glareMat.opacity = pal.glare * (1 - v)
       glass.opacity = 0.05 * (1 - v)
+      for (const cabinet of neighbours)
+        cabinet.update(stage.reduced ? 0 : time, 1 - v)
     }
 
     const flat = new THREE.Quaternion()
@@ -1851,41 +2049,74 @@ const claw: Egg = {
       }
     }
 
+    view(0)
+    // Compile against the same target as the scene pass, so parallel compilation
+    // warms up the correct output colour space. Leave the page visible until ready.
+    if (composer)
+      renderer.setRenderTarget(composer.readBuffer)
+    await renderer.compileAsync(scene, camera)
+    if (stage.ended)
+      return
+    renderer.setRenderTarget(null)
+    // Wait for the first painted frame before fading in.
+    let lastPaint = time
+    let lastPhase = -1
+    let slowFrames = 0
+    let lowered = false
     stage.frame((frameDt) => {
+      if (freed)
+        return
       const dt = Math.min(frameDt, 1 / 20)
       if (leaving) {
         leave(dt)
-        composer.render(dt)
+        renderer.shadowMap.needsUpdate = cover < 1
+        draw(dt)
         return
       }
       time += dt
       knocks = 0
-      for (const box of boxes)
-        box.piece.opacity = 1 - smooth(0.1, 0.4, time)
+      const falling = !physics || boxes.some(b => !b.won && b.body?.sleepState !== CANNON.Body.SLEEPING)
+      const idle = state === 'idle' && !keys.size && !aim && !held && !drag && !falling
+        && vel.lengthSq() < 0.0001 && time - prizeAt > 2 && time > TUNE.pull[1]
+      if (idle && time - lastPaint < 1 / 32)
+        return
+      const elapsed = Math.min(0.06, time - lastPaint)
+      lastPaint = time
+      // Demand a sustained overrun before shedding effects, never a single shader warm-up.
+      if (!lowered && time > TUNE.pull[1] && !idle) {
+        slowFrames = frameDt > 0.026
+          ? slowFrames + 1
+          : Math.max(0, slowFrames - 2)
+        if (slowFrames > 28) {
+          lowered = true
+          if (bloom)
+            bloom.enabled = false
+          if (fxaa)
+            fxaa.enabled = false
+          const small = Math.min(ratio, 1)
+          renderer.setPixelRatio(small)
+          composer?.setPixelRatio(small)
+        }
+      }
+      if (time < 0.5 || !physics) {
+        for (const box of boxes)
+          box.piece.opacity = 1 - smooth(0.1, 0.4, time)
+      }
       setCover(1 - smooth(TUNE.reveal[0], TUNE.reveal[1], time))
-
-      const k = ease(smooth(TUNE.pull[0], TUNE.pull[1], time))
-      const d = endDist * zoom
-      endEye.set(endAt.x + Math.sin(yaw) * Math.cos(pitch) * d, endAt.y + Math.sin(pitch) * d, endAt.z + Math.cos(yaw) * Math.cos(pitch) * d)
-      eye.lerpVectors(startEye, endEye, k)
-      at.lerpVectors(startAt, endAt, k)
-      camera.position.copy(eye)
-      camera.lookAt(at)
-
+      view(elapsed)
       if (!physics && time >= TUNE.morph)
         fill()
-      update(dt)
+      update(elapsed)
+      renderer.shadowMap.needsUpdate = !idle
 
       if (physics) {
-        if (held) {
-          const b = held.box.body!
-          b.position.set(pos.x + held.offset.x, pos.y + held.offset.y, pos.z + held.offset.z)
-          b.velocity.set(vel.x, 0, vel.y)
-        }
-        world.step(1 / 120, dt, 8)
+        if (falling || held)
+          world.step(1 / 120, elapsed, 8)
         for (const box of boxes) {
+          if (box.flight?.landed)
+            continue
           const b = box.body!
-          // Down the chute: out of the prize door, onto the floor.
+          // Down the chute, then through the prize door onto the table.
           // Fell in while the boxes were still settling: that one doesn't count, back it goes.
           if (!box.won && state === 'intro' && b.position.y < FLOOR - 0.1) {
             b.position.set(rand(0, M.w / 2 - box.size), TOP - box.size, rand(-0.2, 0.1))
@@ -1896,8 +2127,10 @@ const claw: Egg = {
               letGo()
             box.won = true
             world.removeBody(b)
-            flapKick = 1
+            prizeAt = time
             sfx.prize()
+            if (videoOf(box) && !aim)
+              show(box, true)
             // Onto the pile on one side or the other, on its lower column.
             const side = won % 2
               ? 1
@@ -1915,7 +2148,7 @@ const claw: Egg = {
             box.flight = {
               from: new THREE.Vector3(CHUTE_X, 0.34, FRONT + 0.1),
               to,
-              t: -0.45,
+              start: prizeAt + DOOR_DELAY,
               yaw: rand(-0.25, 0.25),
               landed: false,
             }
@@ -1924,12 +2157,20 @@ const claw: Egg = {
           }
           if (box.flight) {
             const f = box.flight
-            f.t += dt / 0.65
-            const p = Math.max(0, Math.min(1, f.t))
-            box.mesh.visible = f.t > 0
-            box.mesh.position.lerpVectors(f.from, f.to, 1 - (1 - p) ** 2)
-            box.mesh.position.y += Math.sin(Math.PI * p) * 0.45
-            box.mesh.rotation.set((1 - p) * Math.PI * 3, f.yaw + (1 - p) * 2, 0)
+            const p = lim((time - f.start) / 0.78, 0, 1)
+            box.mesh.visible = time > f.start
+            const progress = smooth(0, 1, p)
+            const turn = stage.reduced
+              ? 0
+              : 1 - progress
+            box.mesh.position.lerpVectors(f.from, f.to, progress)
+            if (!stage.reduced) {
+              // Roll clear of the cabinet first, then arc around its corner.
+              box.mesh.position.z = lerp(FRONT + 0.1, FRONT + 0.39, smooth(0, 0.38, p))
+                + (f.to.z - FRONT - 0.39) * smooth(0.67, 1, p)
+              box.mesh.position.y += Math.sin(Math.PI * p) * 0.32
+            }
+            box.mesh.rotation.set(turn * Math.PI * 2, f.yaw + turn * 1.2, 0)
             if (p >= 1 && !f.landed) {
               f.landed = true
               sfx.land()
@@ -1953,18 +2194,19 @@ const claw: Egg = {
       // The claw and everything it hangs from.
       bridge.position.z = pos.z
       carriage.position.set(pos.x, railY - 0.035, pos.z)
-      gear.rotation.x += vel.length() * dt * 40
+      gear.rotation.x += vel.length() * elapsed * 40
       drum.rotation.x = -pos.y * 60
       const cableTop = railY - 0.06
       const len = Math.max(0.001, cableTop - (pos.y + top * clawK))
       cable.scale.y = len
       cable.position.set(pos.x, cableTop - len / 2, pos.z)
       hub.position.copy(pos)
-      // A little swing as it moves.
-      hub.rotation.z = lerp(hub.rotation.z, -vel.x * 0.25, 0.1)
-      hub.rotation.x = lerp(hub.rotation.x, vel.y * 0.25, 0.1)
-      const { spread, inward } = pose(open)
-      for (const p of prongs) {
+      const sway = stage.reduced ? 0 : 0.20
+      hub.rotation.z = lerp(hub.rotation.z, -vel.x * sway, 1 - Math.exp(-elapsed * 8))
+      hub.rotation.x = lerp(hub.rotation.x, vel.y * sway, 1 - Math.exp(-elapsed * 8))
+      for (const [i, p] of prongs.entries()) {
+        const aperture = Math.max(open, target?.stops[i] ?? 0)
+        const { spread, inward } = pose(Math.min(aperture, wallLimit(pos, clawK, M.w, M.d, i)))
         p.pivot.rotation.x = -spread
         p.elbow.rotation.x = inward
       }
@@ -1973,46 +2215,64 @@ const claw: Egg = {
       button.position.y = state !== 'idle' && state !== 'intro'
         ? 0.036
         : 0.045
-      // The button's ring breathes while it's waiting for you.
-      ring.visible = state === 'idle'
-        ? Math.sin(time * 5) > -0.3
-        : true
-      flapKick *= 0.9
-      flap.rotation.x = -flapKick * 0.9
-      mouthMat.color.setRGB(1, 0.82, 0.25).multiplyScalar((1.1 + 0.5 * Math.sin(time * 3)) * pal.neon)
-      doorLight.color.set(flapKick > 0.05
-        ? '#4dff9a'
-        : '#1f4a33').multiplyScalar(flapKick > 0.05
-        ? 2.5
-        : 1)
-      for (const [i, st] of stars.entries())
-        st.rotation.y = Math.sin(time * 1.3 + i) * 0.35
-      const phase = Math.floor(time * 7)
-      bulbMats.forEach((m, i) => m.emissiveIntensity = (i + phase) % 3 === 0
-        ? 0.1
-        : (dark
-            ? 2
-            : 5))
+      ring.visible = stage.reduced || state !== 'idle' || Math.sin(time * 5) > -0.3
+      // Share the flight clock. The flap opens ahead of the prize, holds, then rebounds.
+      const age = time - prizeAt - DOOR_DELAY
+      const kick = smooth(-0.18, -0.02, age) * (1 - smooth(0.12, 0.43, age))
+      const rebound = age > 0.43 && age < 1 && !stage.reduced
+        ? Math.exp(-8 * (age - 0.43)) * Math.sin(24 * (age - 0.43)) * 0.18
+        : 0
+      flap.rotation.x = -1.45 * kick - rebound
+      const glow = age < 0.78
+      doorLight.color.set(glow ? '#4dff9a' : '#1f4a33').multiplyScalar(glow ? 2.5 : 1)
+      mouthMat.color.setRGB(1, 0.82, 0.25).multiplyScalar((1.1 + (stage.reduced
+        ? 0
+        : 0.35 * Math.sin(time * 3))) * pal.neon)
+      const phase = stage.reduced
+        ? 0
+        : Math.floor(time * 6)
+      if (phase !== lastPhase) {
+        lastPhase = phase
+        bulbMats.forEach((m, i) => m.emissiveIntensity = (i + phase) % 3 === 0
+          ? 0.12
+          : dark ? 1.6 : 3.2)
+      }
+      if (!stage.reduced) {
+        for (const [i, st] of stars.entries())
+          st.rotation.y = Math.sin(time * 1.3 + i) * 0.35
+      }
 
       // The screen pops up while a video plays and folds away when it stops.
       screenUp += ((showing && screen.visible
         ? 1
-        : 0) - screenUp) * Math.min(1, dt * 8)
+        : 0) - screenUp) * Math.min(1, elapsed * 8)
       screen.scale.set(1, Math.max(0.001, screenUp), 1)
       filmMat.opacity = screenUp
       if (screenUp < 0.002 && !showing)
         screen.visible = false
 
-      composer.render(dt)
+      draw(elapsed)
+      if (canvas.style.opacity !== '1')
+        canvas.style.opacity = '1'
     })
 
     return async (instant) => {
       film.pause()
       sfx.run(0, 0)
-      if (!instant && !stage.ended) {
+      if (!instant && !stage.ended && !stage.reduced && !stage.skip.aborted) {
+        for (const box of boxes)
+          box.mesh.visible = true
         // The canvas's opacity follows the frames from here.
         canvas.style.transition = 'none'
-        await new Promise<void>((done) => {
+        await new Promise<void>((resolve) => {
+          let timeout: ReturnType<typeof setTimeout>
+          const done = (): void => {
+            clearTimeout(timeout)
+            stage.skip.removeEventListener('abort', done)
+            resolve()
+          }
+          timeout = setTimeout(done, TUNE.exit * 1000 + 1500)
+          stage.skip.addEventListener('abort', done, { once: true })
           leaving = {
             t: 0,
             eye: eye.clone(),
@@ -2026,30 +2286,12 @@ const claw: Egg = {
             done,
             finished: false,
           }
-          // In case frames stop (a hidden tab): don't hold the page hostage.
-          setTimeout(done, TUNE.exit * 1000 + 1500)
         })
       }
       sfx.dispose()
       film.removeAttribute('src')
       film.load()
-      canvas.style.opacity = '0'
-      setTimeout(() => {
-        scene.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            o.geometry.dispose()
-            for (const m of [o.material].flat())
-              (m as THREE.Material).dispose()
-          }
-        })
-        for (const t of textures)
-          t.dispose()
-        env.dispose()
-        pmrem.dispose()
-        composer.dispose()
-        renderer.dispose()
-        canvas.remove()
-      }, 450)
+      free()
     }
   },
 }

@@ -117,11 +117,17 @@ void main() {
 export interface Blast { x: number, y: number, age: number, size: number, seed: number }
 
 /** Sets up the shader on a WebGL2 canvas; returns a draw function, or null if it won't compile. */
-export function fireballs(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, dpr: number): ((blasts: Blast[], dark: boolean) => void) | null {
+export function fireballs(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, dpr: number, signal: AbortSignal): ((blasts: Blast[], dark: boolean) => void) | null {
   const program = link(gl, VERT, FRAG)
   if (!program)
     return null
   const vao = gl.createVertexArray()
+  signal.addEventListener('abort', () => {
+    gl.bindVertexArray(null)
+    gl.useProgram(null)
+    gl.deleteVertexArray(vao)
+    gl.deleteProgram(program)
+  }, { once: true })
   const u = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(program, n)
   const loc = {
     res: u('uRes'),
@@ -135,7 +141,11 @@ export function fireballs(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement,
   const seeds = new Float32Array(MAX_BLASTS)
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  let drawn = false
   return (blasts, dark) => {
+    if (!blasts.length && !drawn)
+      return
+    drawn = !!blasts.length
     const live = blasts.slice(-MAX_BLASTS)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.clearColor(0, 0, 0, 0)
@@ -170,13 +180,17 @@ function link(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram 
     gl.compileShader(shader)
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
       console.error('[boom] shader', gl.getShaderInfoLog(shader))
+      gl.deleteShader(shader)
+      gl.deleteProgram(program)
       return null
     }
     gl.attachShader(program, shader)
+    gl.deleteShader(shader)
   }
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     console.error('[boom] link', gl.getProgramInfoLog(program))
+    gl.deleteProgram(program)
     return null
   }
   return program

@@ -1,4 +1,6 @@
+import type { Piece } from './stage'
 import { toCanvas } from 'html-to-image'
+import { detectTier } from '../core/quality'
 import { isDark } from '../core/theme'
 
 /**
@@ -13,7 +15,7 @@ const cache = new WeakMap<HTMLElement, { key: string, shot: Promise<HTMLCanvasEl
 const CARDS = '.toys > li, .posts > li, .app-item, .job'
 
 function ratio(): number {
-  return Math.min(2, devicePixelRatio || 1)
+  return Math.min(detectTier().maxDpr, devicePixelRatio || 1)
 }
 
 /** Whatever would make it look different: theme, language, size, pictures that have loaded since. */
@@ -51,7 +53,36 @@ export function snapshot(el: HTMLElement): Promise<HTMLCanvasElement | null> {
     ? c
     : null, () => null)
   cache.set(el, { key, shot })
+  void shot.then((result) => {
+    if (!result && cache.get(el)?.shot === shot)
+      cache.delete(el)
+  })
   return shot
+}
+
+/** Keep only a few DOM clones in flight. Preserve input order and yield between expensive batches. */
+export async function snapshots(pieces: readonly Piece[], signal: AbortSignal): Promise<(HTMLCanvasElement | null)[]> {
+  const shots = pieces.map((): HTMLCanvasElement | null => null)
+  const limit = detectTier().name === 'low'
+    ? 3
+    : 6
+  let start = performance.now()
+  let cursor = 0
+  async function worker(): Promise<void> {
+    while (cursor < pieces.length && !signal.aborted) {
+      if (performance.now() - start > 8) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        start = performance.now()
+        continue
+      }
+      const i = cursor++
+      shots[i] = await snapshot(pieces[i]!.el)
+    }
+  }
+  await Promise.all(Array.from({
+    length: Math.min(limit, pieces.length),
+  }, worker))
+  return shots
 }
 
 let warming = false

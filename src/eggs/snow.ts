@@ -3,7 +3,6 @@ import type { Piece, Stage } from './stage'
 import type { Cleanup, Egg } from './types'
 import { forceTheme } from '../core/theme'
 import musicUrl from './assets/snow-music.m4a?url'
-import { Sfx } from './sfx'
 
 /**
  * Snow, after Hanmo's 特效：雪 (packages/render/src/snow.ts there). Flakes fall down the page and
@@ -58,6 +57,7 @@ interface Flake {
   reach: number
   alpha: number
   seed: number
+  near: number
   /** Pushed about by the cursor. */
   vx: number
   vy: number
@@ -523,14 +523,21 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
     const s = gl.createShader(type)!
     gl.shaderSource(s, src)
     gl.compileShader(s)
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
-      throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
     gl.attachShader(p, s)
+    gl.deleteShader(s)
   }
   gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS))
-    throw new Error(gl.getProgramInfoLog(p) ?? 'program')
   return p
+}
+
+function checkProgram(gl: WebGL2RenderingContext, p: WebGLProgram): void {
+  if (gl.getProgramParameter(p, gl.LINK_STATUS))
+    return
+  const logs = gl.getAttachedShaders(p)?.map(s => gl.getShaderInfoLog(s)) ?? []
+  throw new Error([
+    ...logs,
+    gl.getProgramInfoLog(p),
+  ].filter(Boolean).join('\n') || 'Snow shader link failed')
 }
 
 // ———— The egg ————
@@ -538,20 +545,23 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
 const snow: Egg = {
   id: 'snow',
   hint: 'eggHintSnow',
+  touchHint: 'eggHintTouchSnow',
   async start(stage: Stage): Promise<Cleanup | void> {
     const W = stage.width
     const H = stage.height
+    const layer = stage.layerGL({
+      maxDpr: Math.min(1.5, stage.maxDpr),
+    })
+    if (!layer) {
+      stage.end()
+      return
+    }
     // White on white doesn't show: it snows at night, and the page's own theme comes back after.
     forceTheme('dark')
     stage.signal.addEventListener('abort', () => forceTheme(null), { once: true })
-    const sfx = new Sfx()
+    const sfx = stage.sfx()
     // A little Christmas guitar under the wind (Pixabay, andriig), fading in once it's loaded.
     sfx.music(musicUrl, 0.28)
-    const layer = stage.layerGL({ maxDpr: 2 })
-    if (!layer) {
-      sfx.dispose()
-      return
-    }
     // A tram stop in a little town at the foot of the left column, under the snow layer so the
     // flakes fall in front. It's a 3D scene (three.js and a model): only once the snow is falling
     // does it start to load, so the snow never waits on it, and it fades in when it's ready.
@@ -562,14 +572,29 @@ const snow: Egg = {
       town?.leave(true)
     }, { once: true })
     function loadTown(): void {
-      if (townGone || stage.ended)
+      if (townGone || stage.ended || W < 901)
+        return
+      const col = document.querySelector<HTMLElement>('.index-side')?.getBoundingClientRect()
+      if (!col || col.width < 260)
+        return
+      const width = Math.round(col.right + 24)
+      // The orthographic view is about 0.76 times as high as it is wide.
+      // Leave the exact fit check to the camera, but never download it for a short column.
+      if (H - col.bottom - 8 < width * 0.56)
         return
       void import('./snow-town').then(({ makeTown }) => {
         if (!townGone && !stage.ended)
-          town = makeTown(stage, layer!.canvas)
+          town = makeTown(stage, width, col.bottom, layer!.canvas)
       }).catch(() => {})
     }
     const { gl, dpr } = layer
+    // Let the driver work on both shaders while the page's text and icons are collected.
+    const capP = program(gl, FULLSCREEN_VS, CAP_FS)
+    const speckP = program(gl, SPECK_VS, SPECK_FS)
+    stage.signal.addEventListener('abort', () => {
+      gl.deleteProgram(capP)
+      gl.deleteProgram(speckP)
+    }, { once: true })
     const pieces = stage.pieces()
 
     // ———— The grid, from what's on the page ————
@@ -588,8 +613,8 @@ const snow: Egg = {
 
     // ———— GL ————
 
-    const capP = program(gl, FULLSCREEN_VS, CAP_FS)
-    const speckP = program(gl, SPECK_VS, SPECK_FS)
+    checkProgram(gl, capP)
+    checkProgram(gl, speckP)
     const emptyVAO = gl.createVertexArray()!
     const speckVAO = gl.createVertexArray()!
     const speckBuffer = gl.createBuffer()!
@@ -689,19 +714,26 @@ const snow: Egg = {
     let underTown = 0
     let on = true
     let opacity = 0
+    const calm = stage.reduced
+    const limit = stage.maxDpr === 1
+      ? 420
+      : 1050
+    const wantedMax = Math.min(limit, W * H * TUNE.flakes * (calm ? 0.5 : 1))
 
     function newFlake(): Flake {
-      const big = Math.random()
-      const radius = TUNE.depth * (0.09 + 0.13 * big * big)
+      // Small distant crystals stay sharp, occasional flakes close to the lens go soft.
+      const near = Math.random() ** 1.6
+      const radius = 1.15 + 1.9 * near + 2.8 * near ** 6
       return {
         x: rand(-0.06 * short, W + 0.06 * short),
         y: -radius - rand(0, 0.05 * H),
         radius,
-        fall: short * (0.075 + 0.085 * big + 0.03 * Math.random()) * 1.1,
+        fall: short * (0.08 + 0.12 * near + 0.03 * Math.random()) * (calm ? 0.55 : 1),
         phase: rand(0, 2 * Math.PI),
         swing: rand(0.6, 1.8),
-        reach: short * rand(0.006, 0.03),
-        alpha: 0.5 + 0.45 * big,
+        reach: short * rand(0.006, 0.03) * (0.45 + near),
+        alpha: 0.46 + 0.48 * near - 0.35 * near ** 6,
+        near,
         seed: Math.random(),
         vx: 0,
         vy: 0,
@@ -832,7 +864,8 @@ const snow: Egg = {
     // ———— Frame ————
 
     // The snow's first frames, then the town (the snow fades in over 0.4s).
-    requestAnimationFrame(() => setTimeout(loadTown, 400))
+    void stage.wait(0.4).then(loadTown)
+    let windLevel = 0
     stage.frame((dt) => {
       const step = Math.min(dt, 0.05)
       time += step
@@ -841,12 +874,16 @@ const snow: Egg = {
         : 0.5) * (on
         ? 1
         : -1)))
-      sfx.wind(on
+      const level = on && !sfx.muted
         ? Math.min(1, time / TUNE.ramp) * 0.5
-        : 0)
+        : 0
+      if (level !== windLevel) {
+        windLevel = level
+        sfx.wind(level)
+      }
 
       if (on) {
-        const wanted = Math.floor(W * H * TUNE.flakes * Math.min(1, time / TUNE.ramp))
+        const wanted = Math.floor(wantedMax * Math.min(1, time / TUNE.ramp))
         while (flakes.length < wanted)
           flakes.push(newFlake())
         // The fine snow nobody sees falling: it finds a ledge straight down from somewhere on
@@ -869,7 +906,7 @@ const snow: Egg = {
 
       // Under the town the snow doesn't pile up along the bottom of the screen: the street goes on
       // below it, and the flakes fall on past (or onto the tram's roof).
-      if (town && !underTown) {
+      if (town?.ready && !underTown) {
         underTown = Math.min(cols, Math.ceil(town.area.right / cell))
         for (let y = floor; y < rows; y++)
           grid.ink.fill(0, y * cols, y * cols + underTown)
@@ -885,6 +922,9 @@ const snow: Egg = {
       ptr.vx *= 1 - Math.min(1, step * 4)
       ptr.vy *= 1 - Math.min(1, step * 4)
       const wind = short * 0.018 * Math.sin(time * 0.23)
+      const gust = calm
+        ? 0
+        : short * 0.09 * Math.sin(time * 0.84) * (0.5 + 0.5 * Math.sin(time * 1.7))
       // Hanmo's inkstone, while its card is open: flakes over it come down on the ink somewhere and
       // ripple it (the demo says whether that spot is ink; over the dry floor or the rim they fly on).
       const well = inkstone?.closest('.app-item.open')
@@ -905,7 +945,8 @@ const snow: Egg = {
         }
         f.vx *= 1 - Math.min(1, step * 2)
         f.vy *= 1 - Math.min(1, step * 2)
-        f.x += (wind + f.reach * Math.sin(f.phase) + f.vx) * step
+        const drift = wind + gust * f.near * (0.7 + 0.3 * Math.sin(f.y / short * 4 - time * 2))
+        f.x += ((calm ? 0.35 : 1) * (drift + f.reach * Math.sin(f.phase)) + f.vx) * step
         f.y += (f.fall + f.vy) * step
         let gone = f.y - f.radius > H
         // The open inkstone is a hollow seen from above, not a thing in front: flakes don't pile
@@ -929,7 +970,7 @@ const snow: Egg = {
           f.sink = Number.NaN
         }
         const astray = f.x < -0.2 * short || f.x > W + 0.2 * short || f.y < -0.5 * H
-        if (!gone && on && town && !f.passing && town.catch(f.x, f.y, f.radius))
+        if (!gone && on && town?.ready && !f.passing && town.catch(f.x, f.y, f.radius))
           gone = true
         if (!gone && on && !overWell) {
           const cx = Math.floor(f.x / cell)
@@ -1057,7 +1098,7 @@ const snow: Egg = {
         for (const f of flakes) {
           if (n >= count)
             break
-          put(f.x, f.y, f.radius, f.alpha, 0.65, f.seed)
+          put(f.x, f.y, f.radius, f.alpha, 0.42 + 0.56 * f.near, f.seed)
         }
         gl.bindVertexArray(speckVAO)
         gl.bindBuffer(gl.ARRAY_BUFFER, speckBuffer)
@@ -1073,26 +1114,19 @@ const snow: Egg = {
     }
 
     return async (instant) => {
-      if (!instant && !stage.ended) {
+      townGone = true
+      on = false
+      if (!instant && !stage.ended && !stage.skip.aborted && !calm) {
         // It all comes down at once, then the flakes melt away.
         grid.knock({ x0: 0, y0: 0, x1: cols, y1: rows })
         takeFallen()
         sfx.puff(1)
-        await stage.wait(0.15)
-        on = false
-        townGone = true
         town?.leave(false)
-        const start = performance.now()
-        await new Promise<void>((resolve) => {
-          const check = (): void => {
-            if ((!clumps.length && opacity <= 0) || performance.now() - start > 2000)
-              resolve()
-            else
-              setTimeout(check, 50)
-          }
-          check()
-        })
+        await stage.wait(opacity * 0.5)
       }
+      town?.leave(true)
+      town = null
+      layer.canvas.style.opacity = '0'
       sfx.wind(0)
       sfx.dispose()
       gl.deleteTexture(maskTex)
@@ -1100,8 +1134,6 @@ const snow: Egg = {
       gl.deleteBuffer(cornerBuffer)
       gl.deleteVertexArray(speckVAO)
       gl.deleteVertexArray(emptyVAO)
-      gl.deleteProgram(capP)
-      gl.deleteProgram(speckP)
     }
   },
 }

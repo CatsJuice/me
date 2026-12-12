@@ -7,7 +7,6 @@ import Matter from 'matter-js'
 import { fireballs, LIFE } from './fireball'
 import { sprites } from './fx'
 import { drawMissile, LENGTH, missileSprite } from './missile'
-import { Sfx } from './sfx'
 
 const { Bodies, Body, Composite, Constraint, Engine, Events, Query, Sleeping, Vector } = Matter
 
@@ -49,6 +48,7 @@ const TUNE = {
   },
   /** Most smoke and fire puffs alive at once. */
   maxPuffs: 520,
+  maxBits: 640,
 }
 
 interface Point { x: number, y: number }
@@ -117,21 +117,24 @@ const rand = (a: number, b: number): number => a + Math.random() * (b - a)
 const boom: Egg = {
   id: 'boom',
   hint: 'eggHintBoom',
+  touchHint: 'eggHintTouchBoom',
   start(stage) {
     const pieces = stage.pieces()
-    const scorch = stage.layer2d({ place: 'back' })
+    const scorch = stage.layer2d({ place: 'back', maxDpr: 1 })
     // The fireballs, ray-marched (soft by nature, so a low resolution does), under the 2D effects.
-    const glLayer = stage.layerGL({ place: 'front', maxDpr: 0.85 })
+    const glLayer = stage.reduced
+      ? null
+      : stage.layerGL({ place: 'front', maxDpr: 0.85 })
     const drawFire = glLayer
-      ? fireballs(glLayer.gl, glLayer.canvas, glLayer.dpr)
+      ? fireballs(glLayer.gl, glLayer.canvas, glLayer.dpr, stage.signal)
       : null
     const blasts: Blast[] = []
-    const fx = stage.layer2d({ place: 'front' })
+    const fx = stage.layer2d({ place: 'front', maxDpr: 1.5 })
     const { width: W, height: H } = stage
     let look: Sprites = sprites(stage.dark)
     const missileImg = missileSprite(fx.dpr)
     stage.theme(dark => look = sprites(dark))
-    const sfx = new Sfx()
+    const sfx = stage.sfx()
 
     const engine = Engine.create({
       gravity: { x: 0, y: TUNE.gravity, scale: 0.001 },
@@ -195,6 +198,43 @@ const boom: Egg = {
 
     const puffs: Puff[] = []
     const bits: Bit[] = []
+    const budget = stage.maxDpr === 1 || stage.reduced
+      ? 0.55
+      : 1
+    const palette = document.createElement('canvas')
+    palette.width = palette.height = 3
+    const sample = palette.getContext('2d', { willReadFrequently: true })
+    // Pick up the colours of the closest visible project poster. Cache only the nine swatches.
+    const swatches = new WeakMap<HTMLImageElement, string[]>()
+    function paperColors(at: Point): string[] {
+      let poster: HTMLImageElement | null = null
+      let nearest = TUNE.char ** 2
+      for (const [body, p] of bodies) {
+        const d = (body.position.x - at.x) ** 2 + (body.position.y - at.y) ** 2
+        if (p.kind !== 'card' || d >= nearest)
+          continue
+        const img = p.el.querySelector('img')
+        if (img?.naturalWidth && img.currentSrc.startsWith(`${location.origin}/`)) {
+          nearest = d
+          poster = img
+        }
+      }
+      if (!sample || !poster)
+        return []
+      const cached = swatches.get(poster)
+      if (cached)
+        return cached
+      sample.clearRect(0, 0, 3, 3)
+      sample.drawImage(poster, 0, 0, 3, 3)
+      const { data } = sample.getImageData(0, 0, 3, 3)
+      const colors: string[] = []
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]! > 100)
+          colors.push(`rgb(${data[i]}, ${data[i + 1]}, ${data[i + 2]})`)
+      }
+      swatches.set(poster, colors)
+      return colors
+    }
     const missiles: Missile[] = []
     const hits: Hit[] = []
     const rings: { x: number, y: number, age: number }[] = []
@@ -220,7 +260,7 @@ const boom: Egg = {
     }
 
     function add(p: Omit<Puff, 'age' | 'rot' | 'spin' | 'img'> & Partial<Puff>): void {
-      if (puffs.length >= TUNE.maxPuffs)
+      if (puffs.length >= TUNE.maxPuffs * budget)
         puffs.shift()
       puffs.push({
         age: 0,
@@ -241,8 +281,10 @@ const boom: Egg = {
     }
 
     function explode(at: Point): void {
-      flashes.push({ ...at, age: 0 })
-      rings.push({ ...at, age: 0 })
+      if (!stage.reduced) {
+        flashes.push({ ...at, age: 0 })
+        rings.push({ ...at, age: 0 })
+      }
       sfx.explode()
       stage.shake(TUNE.shake)
       burnMark(scorch.ctx, at, stage.dark)
@@ -309,7 +351,7 @@ const boom: Egg = {
       columns.push({ ...at, until: time + 1.8 })
 
       // Sparks, embers, debris.
-      for (let i = 0; i < 130; i++) {
+      for (let i = 0; i < 130 * budget; i++) {
         const a = Math.random() * Math.PI * 2
         const s = rand(380, 1500) * Math.random() ** 0.3
         bits.push({
@@ -326,7 +368,7 @@ const boom: Egg = {
           color: '',
         })
       }
-      for (let i = 0; i < 45; i++) {
+      for (let i = 0; i < 45 * budget; i++) {
         const a = Math.random() * Math.PI * 2
         const r = rand(0, 70)
         bits.push({
@@ -359,7 +401,8 @@ const boom: Egg = {
             '#c9c2b4',
             '#6d665c',
           ]
-      for (let i = 0; i < 70; i++) {
+      chips.push(...paperColors(at))
+      for (let i = 0; i < 70 * budget; i++) {
         const a = Math.random() * Math.PI * 2
         const s = rand(150, 950) * Math.random() ** 0.5
         bits.push({
@@ -376,6 +419,10 @@ const boom: Egg = {
           color: chips[Math.floor(Math.random() * chips.length)]!,
         })
       }
+
+      const excess = bits.length - Math.floor(TUNE.maxBits * budget)
+      if (excess > 0)
+        bits.splice(0, excess)
 
       // The shock front: each piece is thrown when it gets there.
       for (const body of bodies.keys()) {
@@ -399,12 +446,15 @@ const boom: Egg = {
       const { body, k } = hit
       const piece = bodies.get(body)!
       wake(body)
-      const speed = TUNE.punch * k + 3
+      const speed = (TUNE.punch * k + 3) * (stage.reduced ? 0.28 : 1)
       Body.setVelocity(body, {
         x: body.velocity.x + hit.nx * speed + (Math.random() - 0.5) * 4,
-        y: body.velocity.y + hit.ny * speed - TUNE.lift * k - 2,
+        y: body.velocity.y + hit.ny * speed - (stage.reduced
+          ? 0
+          : TUNE.lift * k + 2),
       })
-      Body.setAngularVelocity(body, body.angularVelocity + (Math.random() - 0.5) * TUNE.spin * (0.4 + k))
+      if (!stage.reduced)
+        Body.setAngularVelocity(body, body.angularVelocity + (Math.random() - 0.5) * TUNE.spin * (0.4 + k))
       piece.z = 2 + Math.round(k * 20)
       // Each blast takes a share off what is left, so later blasts still shrink, but less and less.
       const { near, far, least } = TUNE.shrink
@@ -439,15 +489,16 @@ const boom: Egg = {
           continue
         dusted.set(other, time)
         knock(Math.min(1, other.speed / 22))
-        const x = pair.collision.supports[0]?.x ?? other.position.x
+        const contacts = pair.collision.supports
         for (let i = 0; i < 3 + Math.min(5, other.speed / 4); i++) {
           const side = Math.random() < 0.5
             ? -1
             : 1
+          const point = contacts[i % 2] ?? contacts[0] ?? other.position
           add({
             kind: 'dust',
-            x: x + rand(-20, 20),
-            y: H - 6,
+            x: point.x + rand(-9, 9),
+            y: Math.min(point.y, H) - 4,
             vx: side * rand(60, 220),
             vy: rand(-90, -20),
             size: rand(18, 34),
@@ -463,12 +514,25 @@ const boom: Egg = {
     // Grabbing: a spring from the pointer to the point held on the piece.
     let held: { body: MBody, pull: MConstraint, id: number } | null = null
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('#egg, #sound')))
+      if (held || e.button !== 0 || (e.target instanceof Element && e.target.closest('#egg, #sound')))
         return
       const point = { x: e.clientX, y: e.clientY }
-      const hit = Query.point([
+      const hits = Query.point([
         ...bodies.keys(),
-      ], point)[0]
+      ], point)
+      // Respect actual stacking contexts (header, columns and z-index) before falling back to z.
+      const order = hits.length > 1
+        ? document.elementsFromPoint(point.x, point.y)
+        : []
+      const hit = hits.sort((a, b) => {
+        const pa = bodies.get(a)!
+        const pb = bodies.get(b)!
+        const ia = order.indexOf(pa.el)
+        const ib = order.indexOf(pb.el)
+        return ia >= 0 && ib >= 0
+          ? ia - ib
+          : pb.z - pa.z
+      })[0]
       e.preventDefault()
       if (!hit) {
         launch(point)
@@ -492,14 +556,24 @@ const boom: Egg = {
       if (held && e.pointerId === held.id)
         held.pull.pointA = { x: e.clientX, y: e.clientY }
     })
-    const release = (e: PointerEvent): void => {
-      if (!held || e.pointerId !== held.id)
+    const release = (e?: PointerEvent): void => {
+      if (!held || (e && e.pointerId !== held.id))
         return
       Composite.remove(engine.world, held.pull)
       held = null
     }
     stage.on(window, 'pointerup', release)
     stage.on(window, 'pointercancel', release)
+    stage.on(window, 'blur', () => release())
+
+    function moving(): boolean {
+      for (const b of live) {
+        if (!b.isSleeping)
+          return true
+      }
+      return false
+    }
+    let hadFx = false
 
     stage.frame((frameDt) => {
       const dt = Math.min(frameDt, 1 / 20)
@@ -511,8 +585,18 @@ const boom: Egg = {
           strike(hits.splice(i, 1)[0]!)
       }
 
+      const physics = held || shrinking.size || moving()
+      const effects = missiles.length || burning.size || columns.length || puffs.length || bits.length
+        || flashes.length || rings.length || blasts.length
+      if (!effects && hadFx)
+        fx.ctx.clearRect(0, 0, W, H)
+      hadFx = !!effects
+      if (!physics && !effects)
+        return
       // Fixed steps, however long the frame was (left over time carries to the next frame).
-      owed = Math.min(owed + frameDt, STEP * 8)
+      owed = physics
+        ? Math.min(owed + frameDt, STEP * 8)
+        : 0
       while (owed >= STEP) {
         Engine.update(engine, STEP * 1000)
         owed -= STEP
@@ -543,6 +627,8 @@ const boom: Egg = {
           shrinking.delete(body)
       }
       for (const body of live) {
+        if (!physics)
+          break
         const piece = bodies.get(body)!
         piece.x = body.position.x - piece.home.x
         piece.y = body.position.y - piece.home.y
@@ -557,7 +643,8 @@ const boom: Egg = {
         const ang = Math.atan2(pos.y - back.y, pos.x - back.x)
         const tx = pos.x - Math.cos(ang) * (LENGTH / 2 + 22)
         const ty = pos.y - Math.sin(ang) * (LENGTH / 2 + 22)
-        for (let i = 0; i < 2; i++) {
+        const count = Math.floor(m.t * TUNE.flight * 120) - Math.floor((m.t * TUNE.flight - dt) * 120)
+        for (let i = 0; i < count; i++) {
           add({
             kind: 'trail',
             x: tx + rand(-3, 3),
@@ -684,8 +771,14 @@ const boom: Egg = {
             : -0.25
           b.vx *= 0.55
           b.spin *= 0.4
-          if (Math.abs(b.vy) < 50)
+          if (Math.abs(b.vy) < 50) {
             b.vy = 0
+            if (b.kind === 'chip' && Math.abs(b.vx) < 14) {
+              // Once still, a fleck belongs to the floor. No more physics or repainting.
+              stamp(scorch.ctx, b, 0.84)
+              b.age = b.life
+            }
+          }
         }
         if (b.x < r || b.x > W - r) {
           b.x = Math.min(W - r, Math.max(r, b.x))
@@ -704,8 +797,22 @@ const boom: Egg = {
       prune(blasts, b => b.age > LIFE)
       drawFire?.(blasts, stage.dark)
 
-      draw(fx.ctx)
+      if (effects || puffs.length) {
+        draw(fx.ctx)
+        hadFx = true
+      }
     })
+
+    function stamp(ctx: CanvasRenderingContext2D, b: Bit, opacity: number): void {
+      ctx.save()
+      ctx.globalAlpha = opacity
+      ctx.translate(b.x, b.y)
+      ctx.rotate(b.rot)
+      ctx.fillStyle = b.color
+      const h = b.size * 0.6 * Math.abs(Math.cos(b.rot * 1.7)) + 1
+      ctx.fillRect(-b.size / 2, -h / 2, b.size, h)
+      ctx.restore()
+    }
 
     function draw(ctx: CanvasRenderingContext2D): void {
       ctx.clearRect(0, 0, W, H)
@@ -790,13 +897,7 @@ const boom: Egg = {
       for (const b of bits) {
         if (b.kind !== 'chip')
           continue
-        ctx.save()
-        ctx.globalAlpha = 1 - smooth(b.life - 1.2, b.life, b.age)
-        ctx.translate(b.x, b.y)
-        ctx.rotate(b.rot)
-        ctx.fillStyle = b.color
-        ctx.fillRect(-b.size / 2, -b.size * 0.3 * Math.abs(Math.cos(b.rot * 1.7)) - 0.5, b.size, b.size * 0.6 * Math.abs(Math.cos(b.rot * 1.7)) + 1)
-        ctx.restore()
+        stamp(ctx, b, 1 - smooth(b.life - 1.2, b.life, b.age))
       }
 
       // The shock front: a bright, thin edge with a faint shadowed band behind it.

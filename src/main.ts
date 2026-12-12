@@ -23,7 +23,15 @@ setupSide()
 const indie = setupIndie()
 const posts = setupPosts({ lenis })
 setupViewer({ lenis })
-setupEggs(document.querySelector('#egg'), { lenis })
+setupEggs(document.querySelector('#egg'), {
+  lenis,
+  cover(on, tile) {
+    previews.cover(on, tile)
+    posts.cover(on, tile)
+    if (!tile)
+      indie.cover(on)
+  },
+})
 setupLocale(document.querySelector('#locale'))
 setupTheme(document.querySelector('#theme'), () => {
   previews.syncTheme()

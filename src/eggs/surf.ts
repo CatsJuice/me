@@ -4,11 +4,13 @@ import type { Dress } from './raft'
 import type { Piece } from './stage'
 import type { Egg } from './types'
 import { springAt } from '../core/spring'
+import { Program } from '../gl/program'
 import { drawBeach, drawCrab, drawFlames, drawGull, drawUmbrella, duneToe, random, shakeUmbrella } from './beach'
 import { arrive, drawBall, drawPerson, greet, kick, moveBall, movePeople, personAt, Prints } from './life'
 import { nightfall, nightMask } from './paint'
-import { dress } from './raft'
-import { Sfx } from './sfx'
+import { dress, raftSize } from './raft'
+import WASH from './surf-wash.frag'
+import FRAG from './surf-water.frag'
 
 /** Everything worth tuning, in one place. Distances in CSS px, times in seconds. */
 const TUNE = {
@@ -43,11 +45,9 @@ const TUNE = {
   pole: 15,
 }
 
-/**
- * Most cards that become rafts (the shader keeps two vec4 per raft; 64 stays well inside WebGL2's
- * guaranteed 224 fragment uniform vectors). Any beyond this are hidden while the egg plays.
- */
+// The local mask batches shadows, foam and disturbances in a single draw.
 const MAX_BOARDS = 64
+const MAX_RIPPLES = 32
 
 /** Seconds before a wave reaches the sand that its sound starts: it swells, then breaks 0.9s out. */
 const WAVE_LEAD = 3.2
@@ -58,14 +58,32 @@ function smooth(x: number): number {
 }
 const fract = (x: number): number => x - Math.floor(x)
 
-/**
- * The waves, in JS, as the shader draws them (keep the two in step), so boards ride what you
- * see. `s` is distance out to sea from the resting shoreline, px.
- */
+/** The same wave fronts drive the rafts, people, ball and water shader. */
 class Sea {
   readonly far: number
-  constructor(readonly H: number) {
+  readonly reach: number
+  readonly columns: number
+  readonly profile: Float32Array
+
+  constructor(readonly W: number, readonly H: number) {
     this.far = (H - H * TUNE.shore) * TUNE.reach
+    // A smaller swash leaves dry ground for the props on short landscape screens.
+    this.reach = Math.min(TUNE.runup, H * 0.085)
+    this.columns = Math.min(2048, Math.ceil(W / 3) + 1)
+    this.profile = new Float32Array(this.columns * (TUNE.waves + 1) * 4)
+  }
+
+  /** Sets arrive at slightly different intervals, without reversing the current. */
+  private clock(t: number): number {
+    return t + 0.46 * Math.sin(t * 0.69) + 0.22 * Math.sin(t * 1.21 + 1.7)
+  }
+
+  private phase(i: number, x: number, t: number): number {
+    const heading = 1.45 * Math.cos(i * 1.62)
+    const lag = heading * ((x - this.W * 0.5) / Math.max(this.W, 920))
+      + 0.24 * Math.sin(x * 0.009 + i * 2.1) + 0.11 * Math.sin(x * 0.024 - i * 1.6)
+      + 0.044 * Math.sin(x * 0.057 + i * 1.4)
+    return (this.clock(t) - lag) / TUNE.period + i / TUNE.waves
   }
 
   base(x: number): number {
@@ -74,22 +92,62 @@ class Sea {
 
   /** Wave `i`: how far it has come (0 → 1 on arrival), how far out its crest is, how hard it breaks. */
   front(i: number, x: number, t: number): { k: number, d: number, brk: number, amp: number } {
-    const ph = t / TUNE.period + i / TUNE.waves
+    const ph = this.phase(i, x, t)
     const cyc = Math.floor(ph)
     const k = fract(ph) / TUNE.travel
     const bend = 16 * Math.sin(x * 0.0045 + i * 2.1 + cyc * 1.7) + 9 * Math.sin(x * 0.012 + cyc * 0.9 + i)
-    const d = this.far * (1 - k) + bend * (1 - k * 0.7)
-    const brk = smooth((k - 0.45) / 0.4)
+    const d = (this.far + bend) * (1 - k)
+    const bank = 0.5 + 0.265 * Math.sin(x * 0.008 + cyc * 1.8 + i)
+      + 0.16 * Math.sin(x * 0.021 - cyc + i * 2.7) + 0.075 * Math.sin(x * 0.043 + cyc * 2.4)
+    const brk = smooth((k - (0.67 - 0.21 * bank)) / 0.23) * (0.38 + 0.75 * bank)
     const amp = (0.5 + 0.5 * k) * smooth(k / 0.1) * (1 - smooth((k - 0.93) / 0.07))
     return { k, d, brk, amp }
   }
 
-  /** Waves that reached the shore between two moments. */
+  /**
+   * The first row holds the resting edge, run-up and its signed velocity.
+   * Subsequent rows hold crest position, height, breaking strength and slope every ~3 px.
+   */
+  sample(t: number, dt: number): void {
+    const { columns, profile } = this
+    const dx = this.W / (columns - 1)
+    for (let j = 0; j < columns; j++) {
+      const x = j * dx
+      const at = j * 4
+      const base = this.base(x)
+      const run = this.runup(x, t)
+      const speed = profile[at] && dt > 0
+        ? (run - profile[at + 1]!) / dt
+        : 0
+      for (let i = 0; i < TUNE.waves; i++) {
+        const f = this.front(i, x, t)
+        const a = (f.k - 1) * TUNE.travel / (1 - TUNE.travel)
+        const idx = at + (i + 1) * columns * 4
+        profile[idx] = base + (a < 0
+          ? f.d
+          : -run)
+        profile[idx + 1] = f.amp
+        profile[idx + 2] = f.brk * (1 - smooth(a / 0.54))
+        // Avoid a slope spike when the crest wraps to the far side of the sea.
+        const slope = j
+          ? clamp((profile[idx]! - profile[idx - 4]!) / dx, -1, 1)
+          : 0
+        profile[idx + 3] = slope
+        if (j === 1)
+          profile[idx - 1] = slope
+      }
+      profile[at] = base
+      profile[at + 1] = run
+      profile[at + 2] = clamp(speed, -120, 120)
+    }
+  }
+
+  /** Sound is timed to the middle of the incoming wave. */
   arrivals(from: number, to: number): number[] {
     const out: number[] = []
     for (let i = 0; i < TUNE.waves; i++) {
-      const a = from / TUNE.period + i / TUNE.waves - TUNE.travel
-      const b = to / TUNE.period + i / TUNE.waves - TUNE.travel
+      const a = this.phase(i, this.W / 2, from) - TUNE.travel
+      const b = this.phase(i, this.W / 2, to) - TUNE.travel
       if (Math.floor(a) !== Math.floor(b))
         out.push(i)
     }
@@ -100,15 +158,18 @@ class Sea {
   runup(x: number, t: number): number {
     let r = 0
     for (let i = 0; i < TUNE.waves; i++) {
-      const ph = t / TUNE.period + i / TUNE.waves
+      const ph = this.phase(i, x, t)
       const f = fract(ph)
       if (f < TUNE.travel)
         continue
       const u = (f - TUNE.travel) / (1 - TUNE.travel)
-      const up = u < 0.22
-        ? smooth(u / 0.22)
-        : 1 - smooth((u - 0.22) / 0.78)
-      r = Math.max(r, TUNE.runup * up * (0.75 + 0.25 * Math.sin(x * 0.007 + i * 1.3 + Math.floor(ph) * 2)))
+      const up = u < 0.31
+        ? Math.sin((u / 0.31) * Math.PI / 2)
+        : 1 - smooth((u - 0.31) / 0.69)
+      const offset = i * 1.3 + Math.floor(ph) * 2
+      const reach = 0.74 + 0.135 * Math.sin(x * 0.007 + offset)
+        + 0.089 * Math.sin(x * 0.025 - offset) + 0.033 * Math.sin(x * 0.062 + offset)
+      r = Math.max(r, this.reach * up * reach)
     }
     return r
   }
@@ -130,288 +191,241 @@ class Sea {
   }
 }
 
-const FRAG = /* glsl */ `#version 300 es
-precision highp float;
-uniform vec2 uRes;
-uniform float uDpr, uTime, uShore, uFar, uNight;
-// Lights at night (a fire, lamps, windows): position (px), reach (px), brightness.
-uniform vec4 uLight[8];
-uniform int uLights;
-// Where the dune comes down to the beach, on average (px).
-uniform float uDune;
-uniform vec4 uBoard[${MAX_BOARDS}];
-uniform vec4 uBoardB[${MAX_BOARDS}];
-uniform int uCount;
-out vec4 o;
-
-#define WAVES ${TUNE.waves}
-const float PERIOD = ${TUNE.period.toFixed(3)};
-const float TRAVEL = ${TUNE.travel.toFixed(3)};
-const float RUNUP = ${TUNE.runup.toFixed(1)};
-
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-vec2 hash2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3. - 2. * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
-}
-float fbm(vec2 p) { float s = 0., a = .5; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 7.1; a *= .5; } return s; }
-
-// Foam's look: a net of bubbles (the edges between Voronoi cells), the cells slowly churning.
-float cells(vec2 p, float t) {
-  vec2 i = floor(p), f = fract(p);
-  float d1 = 8., d2 = 8.;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 g = vec2(x, y);
-    vec2 h = hash2(i + g);
-    vec2 r = g + .5 + .4 * sin(t + 6.2831 * h) - f;
-    float d = dot(r, r);
-    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-  }
-  return 1. - smoothstep(0., .16, sqrt(d2) - sqrt(d1));
-}
-
-// Distance to the nearest edge between cells: small near an edge. Caustics are bright there.
-float cellEdge(vec2 p, float t) {
-  vec2 i = floor(p), f = fract(p);
-  float d1 = 8., d2 = 8.;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 g = vec2(x, y);
-    vec2 h = hash2(i + g);
-    vec2 r = g + .5 + .4 * sin(t + 6.2831 * h) - f;
-    float d = dot(r, r);
-    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-  }
-  return sqrt(d2) - sqrt(d1);
-}
-
-float base(float x) { return uShore + 26. * sin(x * .0023 + .7) + 12. * sin(x * .0061 + 1.3) + 6. * sin(x * .017 + .4); }
-
-void front(int i, float x, out float k, out float d, out float brk, out float amp) {
-  float ph = uTime / PERIOD + float(i) / float(WAVES);
-  float cyc = floor(ph);
-  k = fract(ph) / TRAVEL;
-  float bend = 16. * sin(x * .0045 + float(i) * 2.1 + cyc * 1.7) + 9. * sin(x * .012 + cyc * .9 + float(i));
-  d = uFar * (1. - k) + bend * (1. - k * .7);
-  brk = smoothstep(.45, .85, k);
-  amp = (.5 + .5 * k) * smoothstep(0., .1, k) * (1. - smoothstep(.93, 1., k));
-}
-
-// Up the sand: how far, and how far into its run-up and back (0 → 1; 2 when no wave is up).
-float runup(float x, out float age) {
-  float r = 0.;
-  age = 2.;
-  for (int i = 0; i < WAVES; i++) {
-    float ph = uTime / PERIOD + float(i) / float(WAVES);
-    float f = fract(ph);
-    if (f < TRAVEL) continue;
-    float u = (f - TRAVEL) / (1. - TRAVEL);
-    float up = u < .22 ? smoothstep(0., 1., u / .22) : 1. - smoothstep(0., 1., (u - .22) / .78);
-    float v = RUNUP * up * (.75 + .25 * sin(x * .007 + float(i) * 1.3 + floor(ph) * 2.));
-    if (v > r) { r = v; age = u; }
-  }
-  return r;
-}
-
-// Swell height (crests ~1) and the foam the breaking waves leave (0 → 1).
-float sea(vec2 p, out float foam) {
-  float s = p.y - base(p.x);
-  float h = 0.;
-  foam = 0.;
-  for (int i = 0; i < WAVES; i++) {
-    float k, d, brk, amp;
-    front(i, p.x, k, d, brk, amp);
-    if (k > 1.) continue;
-    float z = s - d;
-    h += amp * (z < 0. ? exp(-z * z / 484.) : exp(-z * z / 3600.));
-    // The breaking lip, bright and sharp on the shore side; a wake of foam behind it.
-    float lip = exp(-abs(z + 6.) / (3. + 9. * brk)) * step(-30., z);
-    float wake = z > 0. ? exp(-z / (14. + 90. * brk)) : 0.;
-    foam = max(foam, brk * (lip * 1.3 + wake * .8) * (1. - smoothstep(.95, 1., k) * .5));
-  }
-  return h;
-}
-
-// Small ripples on top of the swell, for the light to play on.
-float ripple(vec2 p) {
-  return noise(p * .045 + uTime * vec2(.05, -.22)) * .6 + noise(p * .11 + uTime * vec2(-.12, -.3)) * .3 + noise(p * .23 - uTime * .35) * .1;
-}
-
-float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
-
-void main() {
-  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uDpr;
-  float H = uRes.y / uDpr;
-  float t = uTime;
-  float b = base(p.x);
-  float age;
-  float run = runup(p.x, age);
-  float edge = b - run + 5. * (fbm(vec2(p.x * .025, t * .35)) - .5);
-  float s = p.y - b;    // out from the resting shore
-  float d = p.y - edge; // into the water from its edge
-  vec3 L = normalize(vec3(-.35, -.55, .76));
-  vec3 sky = vec3(.62, .78, .93);
-
-  // Only what this pixel shows: sand above the water's edge, water below (both, just at the edge).
-  vec3 sand = vec3(0.);
-  if (d < 2.) {
-  // Dry sand, from high up: no grain to speak of, just soft undulations in the sun and faint
-  // tone drifts. Low contrast is what makes it read as sand.
-  float hs = fbm(p * .006) * 1.2 + fbm(p * .021) * .35;
-  float hsx = fbm((p + vec2(3, 0)) * .006) * 1.2 + fbm((p + vec2(3, 0)) * .021) * .35 - hs;
-  float hsy = fbm((p + vec2(0, 3)) * .006) * 1.2 + fbm((p + vec2(0, 3)) * .021) * .35 - hs;
-  vec3 ns = normalize(vec3(-hsx * 6., -hsy * 6., 1.));
-  float tone = fbm(p * .0025 + 11.);
-  vec3 dry = mix(vec3(.91, .84, .70), vec3(.86, .77, .62), tone) * (.9 + .14 * dot(ns, L));
-  dry *= .985 + .03 * hash(floor(p * 1.5));
-  // The dune: its top paler, drier, combed into wind ripples; its face, turned from the sun, in
-  // shade; a soft shadow along its foot. (Keep 'toe' in step with duneToe in beachfront.ts.)
-  float toe = uDune + 5. * sin(p.x * .011 + 1.) + 3. * sin(p.x * .029);
-  float onDune = 1. - smoothstep(toe - 1.5, toe + 1.5, p.y);
-  float face = smoothstep(toe - 30., toe - 3., p.y) * onDune;
-  float crest = onDune * (1. - face);
-  dry = mix(dry, dry * 1.04 + vec3(.015, .015, .01), crest);
-  dry *= 1. - crest * .035 * (.5 + .5 * sin((p.y + fbm(p * .03) * 16.) * .5 + p.x * .04));
-  dry *= 1. - face * face * .2;
-  dry *= 1. - .12 * exp(-max(p.y - toe, 0.) / 8.) * (1. - onDune);
-  // Firmer, wave-combed sand below the high-water mark: darker, flatter, with faint swash marks.
-  float reach = b - RUNUP;
-  float damp = smoothstep(reach - 26., reach + 6., p.y);
-  float marks = smoothstep(.45, .5, fract((p.y - b) * .045 + fbm(vec2(p.x * .01, p.y * .02)) * 1.4)) * .5 + .5;
-  vec3 firm = mix(vec3(.80, .71, .56), vec3(.76, .67, .52), marks * .5);
-  sand = mix(dry, firm, damp * .7);
-  // Wet where the last wave reached: dark, and glossy with the sky while the film drains.
-  float wetLine = b - run * 1. - 10.;
-  float wet = smoothstep(reach + 4., b - 4., p.y);
-  vec3 wetSand = vec3(.58, .49, .37);
-  sand = mix(sand, wetSand, wet * .75);
-  float film = (age < 1.2 ? 1. - age / 1.2 : 0.) * smoothstep(wetLine - 8., wetLine + 30., p.y) * (1. - step(0., d));
-  sand = mix(sand, sand * .85 + sky * .25, film * .6);
-  // A wrack line of dried seaweed and bits along the high-water mark.
-  float wrack = exp(-abs(p.y - (reach - 8. + 10. * (noise(vec2(p.x * .02, 3.)) - .5))) / 3.5)
-    * smoothstep(.5, .68, fbm(p * vec2(.05, .09)));
-  sand = mix(sand, vec3(.34, .30, .20), wrack * .55);
-
-  }
-
-  vec3 col = vec3(0.), foamCol = vec3(.96), n = vec3(0., 0., 1.);
-  float white = 0., spec = 0.;
-  if (d > -2.) {
-  // Water: the sea floor seen through it. Light loses red first, then green, so depth alone gives
-  // the sandy-green shallows, the turquoise and the deep blue.
-  float foam;
-  float h = sea(p, foam);
-  float f1;
-  float hx = sea(p + vec2(2., 0.), f1) - h;
-  float hy = sea(p + vec2(0., 2.), f1) - h;
-  float r0 = ripple(p);
-  float rx = ripple(p + vec2(2., 0.)) - r0;
-  float ry = ripple(p + vec2(0., 2.)) - r0;
-  n = normalize(vec3(-(hx * 7. + rx * 1.6), -(hy * 7. + ry * 1.6), 1.));
-  float depth = clamp(max(d, 0.) / max(H - uShore, 1.), 0., 1.) + max(s, 0.) * .0006;
-  // The floor, bent by the surface, with the sun focused into wavering caustics.
-  vec2 q = p + n.xy * (6. + 60. * depth);
-  float bedTone = fbm(q * .01);
-  vec3 bed = mix(vec3(.86, .78, .62), vec3(.78, .70, .54), bedTone);
-  bed *= .92 + .08 * sin(q.y * .09 + fbm(q * .02) * 6.);
-  vec2 cq = q * .065;
-  cq += vec2(fbm(cq * .5 + t * .1), fbm(cq * .5 - t * .08 + 4.)) * 1.3;
-  float caus = exp(-cellEdge(cq + vec2(t * .2, t * .13), t * .9) * 16.) * .6
-    + exp(-cellEdge(cq * 1.43 - vec2(t * .15, t * .1), t * 1.1) * 16.) * .4;
-  caus *= .5 + fbm(q * .008 + t * .05);
-  bed *= .85 + caus * .75 * (1. - smoothstep(0., .45, depth));
-  float thick = depth * 1.8 + smoothstep(0., 40., d) * .05;
-  vec3 trans = exp(-vec3(3.0, .95, .62) * thick);
-  vec3 scatter = vec3(.04, .33, .44);
-  vec3 water = bed * trans + scatter * (1. - trans);
-  // Sand churned up where the waves break.
-  float churn = (1. - smoothstep(.0, .35, depth)) * smoothstep(.3, .8, fbm(p * .01 + vec2(t * .04, t * .1)));
-  water = mix(water, vec3(.55, .62, .50), churn * .22);
-  // The surface: the swell's faces catch the sky, the ripples the sun.
-  float fres = .02 + .5 * pow(1. - n.z, 2.);
-  water = mix(water, sky, clamp(fres * 3., 0., .5));
-  water *= .94 + .1 * dot(n, L);
-  // Swell: crests stand lighter, troughs between them darker.
-  water *= .86 + .26 * smoothstep(0., 1., h) * (1. - smoothstep(0., .3, -d));
-  spec = pow(max(dot(n, normalize(L + vec3(0, 0, 1))), 0.), 400.);
-  water += vec3(1., .97, .9) * spec * .7;
-
-  // White water: thick and soft where waves break, thinning to clumps, then to a lace of
-  // bubbles; a bright line at the water's edge.
-  float spd = uFar / (TRAVEL * PERIOD);
-  vec2 fp = vec2(p.x, p.y + t * spd * .8);
-  fp += 30. * vec2(fbm(fp * .01 + 3.), fbm(fp * .01 - 5.)) - 15.;
-  float puff = fbm(fp * .03 + vec2(0., t * .2));
-  float net = cells(fp * .08, t * .6);
-  float edgeLine = exp(-max(d, 0.) / 2.5) * step(-1.5, d);
-  float sheet = (1. - step(0., s)) * step(0., d) * (age < 1. ? .1 + .35 * (1. - age) : 0.);
-  // Old foam left in the surf zone drifts into marbled streaks along the shore.
-  vec2 mp = vec2(p.x * .006, p.y * .028) + vec2(fbm(p * .004 + t * .02), fbm(p * .005 - t * .03)) * 2.2;
-  float marble = 1. - abs(fbm(mp + vec2(0., t * .05)) * 2. - 1.);
-  float surfZone = (1. - smoothstep(.05, .42, depth)) * smoothstep(0., 30., d);
-  float resid = surfZone * smoothstep(.8, .93, marble) * (.55 + .45 * puff);
-  float rho = max(foam * (.6 + .8 * puff), max(sheet, resid * .55));
-  white = smoothstep(.32, .72, rho)
-    + smoothstep(.22, .5, rho) * net * smoothstep(.35, .75, puff) * .45
-    + edgeLine * (.55 + .45 * net);
-  white = clamp(white, 0., 1.);
-  // Foam has body: brighter on top, a little grey in its folds.
-  foamCol = vec3(.96, .97, .97) * (.86 + .14 * puff) * (.95 + .08 * dot(n, L));
-  col = mix(water, foamCol, white * .95);
-  }
-
-  // Boards: shadow on the floor or the sand, foam where they sit in the water.
-  float shade = 0., ring = 0.;
-  for (int i = 0; i < ${MAX_BOARDS}; i++) {
-    if (i >= uCount) break;
-    vec4 bd = uBoard[i];
-    vec4 e = uBoardB[i];
-    mat2 r = mat2(cos(e.x), -sin(e.x), sin(e.x), cos(e.x));
-    vec2 off = vec2(8., 12.) * (1. + e.w * .8);
-    float sd = box(r * (p - bd.xy - off), bd.zw, e.y);
-    shade = max(shade, (1. - smoothstep(-12., 18. + e.w * 10., sd)) * e.z);
-    float s2 = box(r * (p - bd.xy), bd.zw, e.y);
-    ring = max(ring, exp(-max(s2, 0.) / 3.) * step(0., s2) * e.z);
-  }
-  // The bubbles clinging round them: worked out once, and only where there's a rim to show.
-  if (ring > .01 && d > -2.) ring *= .35 + .65 * cells(p * .12, t * 2.);
-  float inWater = smoothstep(-1.5, 1.5, d);
-  vec3 outc = mix(sand, col, inWater);
-  outc *= 1. - shade * mix(.22, .38, inWater);
-  outc = mix(outc, foamCol, ring * .6 * inWater);
-
-  // Night: moonlit. Colour mostly drains away but the sand stays a little warm; the foam stays
-  // pale; the moon, low over the sea, lays a path of glitter on the water.
-  if (uNight > 0.) {
-  float lum = dot(outc, vec3(.3, .55, .15));
-  vec3 night = mix(vec3(lum), outc, .5) * mix(vec3(.30, .36, .52), vec3(.42, .40, .44), 1. - inWater);
-  float Wd = uRes.x / uDpr;
-  float path = exp(-pow((p.x - Wd * .68 - (p.y - H) * .15) / (Wd * .07 + (H - p.y) * .05), 2.)) * inWater;
-  float glint = pow(max(dot(n, normalize(vec3(.0, .75, .65) + vec3(0, 0, 1))), 0.), 24.);
-  night += vec3(.85, .88, 1.) * (glint * 1.6 * path + path * .05);
-  night += vec3(.7, .78, .95) * (white * inWater * .28 + spec * .3 * inWater);
-  // Warm light on the sand round each lamp, window and fire.
-  float warm = 0.;
-  for (int i = 0; i < 8; i++) {
-    if (i >= uLights) break;
-    vec4 l = uLight[i];
-    float ld = length(p - l.xy);
-    warm += l.w * (exp(-ld / l.z) * .55 + exp(-ld / (l.z * 2.6)) * .12);
-  }
-  night += vec3(1., .55, .25) * warm * (1. - inWater * .6);
-  outc = mix(outc, night, uNight);
-  }
-  o = vec4(outc, 1.);
-}
-`
-
 const VERT = /* glsl */ `#version 300 es
+out vec2 vUV;
 void main() {
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUV = p;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 `
+
+// One quad per raft or local ripple. Rotation and the shadow offset are constant across a quad.
+const LOCAL_VERT = /* glsl */ `#version 300 es
+layout(location=0) in vec4 aRect;
+layout(location=1) in vec4 aStyle;
+uniform vec2 uSize;
+out vec2 vLocal;
+flat out vec2 vHalf, vOffset;
+flat out vec3 vStyle;
+void main() {
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
+  float c = cos(aStyle.x), s = sin(aStyle.x);
+  mat2 turn = mat2(c, s, -s, c);
+  float lift = aStyle.w;
+  vec2 off = vec2(8., 12.) * (1. + max(lift, 0.) * .8);
+  vOffset = off * turn;
+  vHalf = aRect.zw;
+  vStyle = aStyle.yzw;
+  vec2 pad = aStyle.y < 0. ? vec2(0.) : abs(vOffset) + 18. + max(lift, 0.) * 10.;
+  vLocal = corner * (vHalf + pad);
+  vec2 pos = aRect.xy + turn * vLocal;
+  gl_Position = vec4((pos / uSize * 2. - 1.) * vec2(1., -1.), 0., 1.);
+}
+`
+
+const LOCAL_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vLocal;
+flat in vec2 vHalf, vOffset;
+flat in vec3 vStyle;
+out vec4 o;
+float box(vec2 p, float r) {
+  vec2 q = abs(p) - vHalf + r;
+  return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r;
+}
+void main() {
+  float r = vStyle.x, strength = vStyle.y, lift = vStyle.z;
+  // Negative corner radius denotes a ripple, its magnitude being the wave front radius.
+  if (r < 0.) {
+    float d = length(vLocal) + r + .86 * sin(vLocal.x * .13) * sin(vLocal.y * .17);
+    float h = sin(d * .49) * exp(-.014 * d * d) * .86 * strength;
+    o = vec4(0., 0., max(h, 0.), max(-h, 0.));
+    return;
+  }
+  float shade = 1. - smoothstep(-12., 18. + max(lift, 0.) * 10., box(vLocal - vOffset, r));
+  float sd = box(vLocal, r);
+  float ring = lift < 0. ? 0. : exp(-max(sd, 0.) / 3.) * step(0., sd);
+  o = vec4(shade * strength, ring, 0., 0.);
+}
+`
+
+interface Ripple {
+  x: number
+  y: number
+  age: number
+  power: number
+}
+
+interface Shaders {
+  water: Program
+  local: Program
+  wash: Program
+}
+
+/** Render local wakes and advance the foam history before shading the full view. */
+function waterMaps(gl: WebGL2RenderingContext, sea: Sea, { water, local, wash }: Shaders, dpr: number) {
+  const { W, H } = sea
+  const vao = gl.createVertexArray()
+  const data = new Float32Array((MAX_BOARDS + MAX_RIPPLES) * 8)
+  const buffer = gl.createBuffer()
+  gl.bindVertexArray(vao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+  gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW)
+  for (let i = 0; i < 2; i++) {
+    gl.enableVertexAttribArray(i)
+    gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16)
+    gl.vertexAttribDivisor(i, 1)
+  }
+  gl.bindVertexArray(null)
+  local.use()
+  local.set('uSize', [W, H])
+
+  function texture(index: number, filter: number): WebGLTexture {
+    const tex = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0 + index)
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
+    return tex
+  }
+  const profile = texture(0, gl.NEAREST)
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, sea.columns, TUNE.waves + 1)
+  const noise = texture(1, gl.LINEAR)
+  const rnd = random(20261212)
+  const grain = new Uint8Array(256 * 256 * 4)
+  for (let i = 0; i < grain.length; i++)
+    grain[i] = rnd() * 256
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, grain)
+
+  function target(unit: number, w: number, h: number) {
+    const map = texture(unit, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h)
+    const fbo = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, map, 0)
+    return { map, fbo }
+  }
+
+  const width = Math.ceil(W * Math.min(dpr, 1))
+  const height = Math.ceil(H * Math.min(dpr, 1))
+  const mask = target(2, width, height)
+  // Keep history in a fixed strip, independent of adaptive changes to the final resolution.
+  const top = Math.max(0, H * TUNE.shore - sea.reach - 65)
+  const span = Math.min(H, H * TUNE.shore + sea.far * 0.72 + 90) - top
+  const scale = Math.min(0.65, dpr * 0.68, Math.sqrt(280000 / (W * span)))
+  const sw = Math.ceil(W * scale)
+  const sh = Math.ceil(span * scale)
+  let previous = target(3, sw, sh)
+  let next = target(3, sw, sh)
+  const quad = gl.createVertexArray()
+  for (const shader of [water, wash]) {
+    shader.use()
+    shader.set('uProfile', 0)
+    shader.set('uNoise', 1)
+    shader.set('uLocal', 2)
+    shader.set('uWash', 3)
+    shader.set('uStrip', [top, W, span])
+    shader.set('uSpeed', sea.far / (TUNE.travel * TUNE.period))
+    shader.set('uHeight', H)
+  }
+  water.use()
+  water.set('uShore', H * TUNE.shore)
+  water.set('uReach', sea.reach)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.activeTexture(gl.TEXTURE0)
+
+  const ripples: Ripple[] = []
+  return {
+    disturb(x: number, y: number, power: number): void {
+      if (ripples.length >= MAX_RIPPLES)
+        ripples.shift()
+      ripples.push({ x, y, power, age: 0 })
+    },
+    render(boards: Board[], held: Board | undefined, time: number, dt: number): void {
+      sea.sample(time, dt)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sea.columns, TUNE.waves + 1, gl.RGBA, gl.FLOAT, sea.profile)
+      let n = 0
+      for (const b of boards) {
+        if (b.delay > 0)
+          continue
+        const p = b.piece
+        const k = p.scale / b.scale
+        data[n++] = p.home.x + p.x
+        data[n++] = p.home.y + p.y
+        data[n++] = b.hw * k
+        data[n++] = b.hh * k
+        data[n++] = p.angle
+        data[n++] = 10 * p.scale
+        data[n++] = held === b
+          ? 0.54
+          : 1
+        data[n++] = (b.beached || held === b)
+          ? -1
+          : b.lift
+      }
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i]!
+        r.age += dt
+        if (r.age > 1.3) {
+          ripples.splice(i, 1)
+          continue
+        }
+        const radius = 4 + (38 + 42 * r.power) * r.age
+        data[n++] = r.x
+        data[n++] = r.y
+        data[n++] = radius + 16
+        data[n++] = radius + 16
+        data[n++] = 0
+        data[n++] = -radius
+        data[n++] = r.power * (1 - smooth(r.age / 1.3))
+        data[n++] = 0
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, mask.fbo)
+      gl.viewport(0, 0, width, height)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      if (n) {
+        local.use()
+        gl.bindVertexArray(vao)
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, n)
+        gl.enable(gl.BLEND)
+        gl.blendEquation(gl.MAX)
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n / 8)
+        gl.disable(gl.BLEND)
+      }
+
+      wash.use()
+      gl.bindVertexArray(quad)
+      gl.activeTexture(gl.TEXTURE3)
+      gl.bindTexture(gl.TEXTURE_2D, previous.map)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, next.fbo)
+      gl.viewport(0, 0, sw, sh)
+      wash.set('uTime', time)
+      wash.set('uDt', dt)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.bindTexture(gl.TEXTURE_2D, next.map)
+      gl.activeTexture(gl.TEXTURE0)
+      const swap = previous
+      previous = next
+      next = swap
+    },
+    dispose(): void {
+      gl.deleteBuffer(buffer)
+      gl.deleteVertexArray(vao)
+      gl.deleteVertexArray(quad)
+      for (const { fbo, map } of [mask, previous, next]) {
+        gl.deleteFramebuffer(fbo)
+        gl.deleteTexture(map)
+      }
+      gl.deleteTexture(noise)
+      gl.deleteTexture(profile)
+    },
+  }
+}
 
 interface Board {
   piece: Piece
@@ -430,6 +444,8 @@ interface Board {
   /** Half size as drawn (wood rim included), px. */
   hw: number
   hh: number
+  /** Radius of a circle containing the rotated board. */
+  radius: number
   /** Seconds until it starts its trip out to the water, and time since it did. */
   delay: number
   age: number
@@ -450,41 +466,47 @@ interface Board {
  */
 const surf: Egg = {
   id: 'surf',
-  start(stage) {
-    const { width: W, height: H } = stage
-    // Big screens get the shader at 1×: it is the costliest thing on the page, every pixel, every frame.
+  hint: 'eggHintSurf',
+  touchHint: 'eggHintTouchSurf',
+  async start(stage) {
+    const { width: W, height: H, reduced } = stage
+    // Cap water separately from the crisp DOM cards and the 2D foreground.
     const layer = stage.layerGL({
       place: 'back',
       fade: 700,
-      maxDpr: W * H > 1.2e6
-        ? 1
-        : 1.25,
+      maxDpr: Math.min(stage.maxDpr, 1.25, Math.sqrt(1.45e6 / (W * H))),
     })
     if (!layer) {
       stage.end()
       return
     }
-    const { gl, dpr, canvas } = layer
-    const program = link(gl, VERT, FRAG)
-    const u = (name: string): WebGLUniformLocation | null => gl.getUniformLocation(program, name)
-    const loc = {
-      res: u('uRes'),
-      dpr: u('uDpr'),
-      time: u('uTime'),
-      shore: u('uShore'),
-      far: u('uFar'),
-      night: u('uNight'),
-      light: u('uLight'),
-      lights: u('uLights'),
-      dune: u('uDune'),
-      board: u('uBoard'),
-      boardB: u('uBoardB'),
-      count: u('uCount'),
+    const { gl, canvas } = layer
+    let dpr = layer.dpr
+    let pressure = 0
+    // Submit all three programs together. Keep the original page interactive while compiling.
+    const shaders = {
+      water: new Program(gl, VERT, FRAG, 'surf: water'),
+      local: new Program(gl, LOCAL_VERT, LOCAL_FRAG, 'surf: wakes'),
+      wash: new Program(gl, VERT, WASH, 'surf: foam'),
     }
+    const programs = Object.values(shaders)
+    stage.untilRestored(() => programs.forEach(shader => shader.dispose()))
+    try {
+      await Promise.all(programs.map(shader => shader.ready(stage.signal)))
+    }
+    catch (error) {
+      if (stage.ended)
+        return
+      throw error
+    }
+    if (stage.ended)
+      return
+    const { water } = shaders
     const vao = gl.createVertexArray()
-    const sea = new Sea(H)
+    const sea = new Sea(W, H)
+    const maps = waterMaps(gl, sea, shaders, dpr)
     // The sound of it: the sea always, each wave breaking, gulls, splashes; crickets at night.
-    const sfx = new Sfx()
+    const sfx = stage.sfx()
     sfx.seaBed(1)
     /** -1 (left edge) to 1, for where on screen a sound comes from. */
     const panAt = (x: number): number => (x / W) * 2 - 1
@@ -494,10 +516,21 @@ const surf: Egg = {
 
     // Footprints in the sand; the beach's things, drawn once; then a layer for all that moves.
     // No fade-in: its opacity is how faint the prints are (fainter at night).
-    const printLayer = stage.layer2d({ place: 'back' })
-    const props = stage.layer2d({ place: 'back', fade: 900 })
-    const sandBottom = Math.min(...Array.from({ length: 24 }, (_, i) => sea.base((i / 23) * W))) - TUNE.runup - 16
-    const dune = Math.max(58, H * 0.085)
+    const beachHeight = Math.min(H, Math.ceil(H * TUNE.shore + 94))
+    const printLayer = stage.layer2d({
+      place: 'back',
+      height: beachHeight,
+      maxDpr: Math.min(1.25, stage.maxDpr),
+    })
+    const props = stage.layer2d({
+      place: 'back',
+      height: beachHeight,
+      fade: 900,
+      maxDpr: stage.maxDpr,
+    })
+    const sandBottom = Math.min(...Array.from({ length: 24 }, (_, i) => sea.base((i / 23) * W))) - sea.reach - 16
+    const dune = Math.max(Math.min(58, H * 0.125), H * 0.085)
+    water.set('uDune', dune)
     const seed = Math.floor(Math.random() * 1e9)
     const beachArea = {
       width: W,
@@ -505,7 +538,7 @@ const surf: Egg = {
       dune,
       top: dune + 14,
       bottom: sandBottom,
-      wrack: (x: number) => sea.base(x) - TUNE.runup - 8,
+      wrack: (x: number) => sea.base(x) - sea.reach - 8,
       shore: (x: number) => sea.base(x),
     }
     let night = stage.dark
@@ -513,7 +546,7 @@ const surf: Egg = {
     let lights: Light[] = []
     let mask: HTMLCanvasElement | null = null
     const uLight = new Float32Array(8 * 4)
-    const prints = new Prints(printLayer.ctx, W, H)
+    const prints = new Prints(printLayer.ctx, W, beachHeight)
     /** Everything that differs between day and night, beyond what's drawn live each frame. */
     function light(): void {
       lights = [...beach.lights]
@@ -546,6 +579,7 @@ const surf: Egg = {
       shore: x => sea.base(x),
       edge: x => sea.base(x) - sea.runup(x, time),
       swash: x => -(sea.runup(x, time) - sea.runup(x, time - 0.05)) / 0.05,
+      disturb: maps.disturb,
     }
     const people: Person[] = []
     const crowd = (): number => night
@@ -555,11 +589,23 @@ const surf: Egg = {
     for (let i = 0; i < Math.ceil(crowd() / 2); i++)
       people.push(arrive(beach, ground, personSize, true))
     let nextArrival = 2 + Math.random() * 3
-    const critters = stage.layer2d({ place: 'back' })
+    const critters = stage.layer2d({
+      place: 'back',
+      height: Math.min(H, beachHeight + 140),
+      maxDpr: stage.maxDpr,
+    })
     // Over the boards: the water lapping at their edges and the foam clinging round them.
-    const lap = stage.layer2d({ place: 'front', fade: 600 })
+    const lap = stage.layer2d({
+      place: 'front',
+      fade: 600,
+      maxDpr: Math.min(1.25, stage.maxDpr),
+    })
     // Over everything, boards included: the gulls in the air.
-    const sky = stage.layer2d({ place: 'front' })
+    const sky = stage.layer2d({
+      place: 'front',
+      maxDpr: Math.min(1.25, stage.maxDpr),
+    })
+    let skyDirty = false
     const crabs: Crab[] = []
     const gulls: Gull[] = []
     for (let i = 0, n = 2 + Math.round(W / 700); i < n; i++) {
@@ -569,21 +615,27 @@ const surf: Egg = {
     }
     let nextFlyover = 3 + Math.random() * 6
     const pointer = { x: -1e4, y: -1e4 }
+    const icons: Board[] = []
     // A hand over anything that does something when clicked.
-    let hand = false
+    const hitsBall = (x: number, y: number): boolean => {
+      const b = beach.ball
+      return !!b && Math.hypot(b.x - x, b.y - y) < Math.max(22, b.r * 1.8 + b.z * 0.1)
+    }
+    let cursor = ''
     stage.on(window, 'pointermove', (e) => {
       pointer.x = e.clientX
       pointer.y = e.clientY
       const x = e.clientX
       const y = e.clientY
-      const over = !!(beach.ball && Math.hypot(beach.ball.x - x, beach.ball.y - y) < beach.ball.r * 1.8)
+      const over = hitsBall(x, y)
         || !!personAt(people, x, y)
         || beach.umbrellas.some(u => Math.hypot(u.x - x, u.y - y) < u.r)
-      if (over !== hand) {
-        hand = over
-        stage.style(document.documentElement, {
-          cursor: over ? 'pointer' : '',
-        })
+      const next = icons.some(b => b.age > 0 && hits(b, x, y))
+        ? 'grab'
+        : over ? 'pointer' : ''
+      if (next !== cursor) {
+        cursor = next
+        stage.style(document.documentElement, { cursor })
       }
     })
 
@@ -596,14 +648,18 @@ const surf: Egg = {
     // Shrink the boards so they fit on the water with room to drift.
     const seaTop = H * TUNE.shore + 50
     const seaArea = W * (H - seaTop)
-    const area = pieces.reduce((sum, p) => sum + (p.home.w + TUNE.rim * 2) * (p.home.h + TUNE.rim * 2), 0)
+    const sizes = pieces.map(raftSize)
+    const area = sizes.reduce((sum, p) => sum + (p.w + TUNE.rim * 2) * (p.h + TUNE.rim * 2), 0)
     const scale = Math.min(0.85, Math.max(0.38, Math.sqrt(TUNE.fill * seaArea / Math.max(area, 1))))
     const spots = scatter(pieces.length, 30, seaTop + 30, W - 30, H - 20)
     const boards: Board[] = pieces.map((piece, i) => {
       // Big cards (the posts) shrink more, so no board dwarfs the rest.
-      const own = Math.min(scale, TUNE.maxBoard / (Math.max(piece.home.w, piece.home.h) + TUNE.rim * 2))
-      const hw = (piece.home.w / 2 + TUNE.rim) * own
-      const hh = (piece.home.h / 2 + TUNE.rim) * own
+      const { w, h, icon } = sizes[i]!
+      const own = Math.min(icon
+        ? Math.max(0.5, scale)
+        : scale, TUNE.maxBoard / (Math.max(w, h) + TUNE.rim * 2))
+      const hw = (w / 2 + TUNE.rim) * own
+      const hh = (h / 2 + TUNE.rim) * own
       const spot = spots[i]!
       return {
         piece,
@@ -614,11 +670,16 @@ const surf: Egg = {
         ax: clamp(spot.x, hw + 8, W - hw - 8),
         ay: clamp(spot.y, seaTop + hh * 0.6, H - hh * 0.4),
         scale: own,
-        turn: (Math.random() - 0.5) * 0.6,
+        turn: reduced
+          ? 0
+          : (Math.random() - 0.5) * 0.6,
         spin: 0,
         hw,
         hh,
-        delay: 0.15 + i * 0.05 + Math.random() * 0.1,
+        radius: Math.hypot(hw, hh),
+        delay: reduced
+          ? 0
+          : 0.15 + i * 0.05 + Math.random() * 0.1,
         dress: null,
         age: 0,
         lift: 0,
@@ -628,8 +689,16 @@ const surf: Egg = {
     })
 
     // Each card turns into a raft as it sets off.
-    for (const b of boards)
+    for (const [i, b] of boards.entries()) {
+      if (sizes[i]!.icon)
+        icons.push(b)
       b.dress = dress(stage, b.piece, b.scale, night, b.delay, TUNE.pole)
+      if (reduced) {
+        b.age = 1.8
+        b.x = b.ax
+        b.y = b.ay
+      }
+    }
 
     // The theme switched while the beach is out: redraw it in the new light, everything kept where
     // it is (same seed, same layout), the ball and umbrellas mid-motion carried over.
@@ -661,18 +730,32 @@ const surf: Egg = {
       }
     })
 
-    // Grabbing.
+    // Grabbing. Start a wake behind the trailing edge, at a bounded rate even on fast pointers.
+    let lastWake = -1
+    function disturbRaft(b: Board, vx: number, vy: number, power: number): void {
+      const angle = Math.atan2(vy, vx) - b.turn
+      const dx = Math.cos(angle) * b.hw
+      const dy = Math.sin(angle) * b.hh
+      const x = b.x - dx * Math.cos(b.turn) + dy * Math.sin(b.turn)
+      const y = b.y - dx * Math.sin(b.turn) - dy * Math.cos(b.turn)
+      if (y >= ground.edge(x) - 3)
+        maps.disturb(x, y, power)
+    }
     let held: { board: Board, dx: number, dy: number, id: number, vx: number, vy: number, lx: number, ly: number, lt: number } | null = null
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0)
+      if (e.button !== 0 || held || (e.target instanceof Element && e.target.closest('.bar')))
         return
-      const board = [...boards].sort((a, b) => b.piece.z - a.piece.z).find(b => b.age > 0 && hits(b, e.clientX, e.clientY))
+      let board: Board | undefined
+      for (const b of boards) {
+        if (b.age > 0 && (!board || b.piece.z >= board.piece.z) && hits(b, e.clientX, e.clientY))
+          board = b
+      }
       if (!board) {
         // Things on the beach: the ball bounces away, people wave, umbrellas rock.
         const x = e.clientX
         const y = e.clientY
         const ball = beach.ball
-        if (ball && Math.hypot(ball.x - x, ball.y - y) < ball.r * 1.8 + ball.z * 0.1) {
+        if (ball && hitsBall(x, y)) {
           kick(ball, x, y, 320 + Math.random() * 140, 280 + Math.random() * 140)
           sfx.bonk(1)
           return
@@ -686,6 +769,10 @@ const surf: Egg = {
         if (u) {
           shakeUmbrella(u, 1, Math.atan2(u.y - y, u.x - x))
           sfx.flap()
+        }
+        else if (y > ground.edge(x)) {
+          maps.disturb(x, y, 0.72)
+          sfx.plop(0.38)
         }
         return
       }
@@ -720,14 +807,25 @@ const surf: Egg = {
       held.lt = e.timeStamp
       held.board.x = e.clientX + held.dx
       held.board.y = e.clientY + held.dy
+      const speed = Math.hypot(held.vx, held.vy)
+      if (!reduced && speed > 85 && time - lastWake > 0.085) {
+        lastWake = time
+        disturbRaft(held.board, held.vx, held.vy, Math.min(0.48, speed / 1200))
+      }
     })
-    const release = (e: PointerEvent): void => {
-      if (!held || e.pointerId !== held.id)
+    const release = (e?: PointerEvent): void => {
+      if (!held || (e && e.pointerId !== held.id))
         return
       const b = held.board
-      b.vx = clamp(held.vx, -2400, 2400)
-      b.vy = clamp(held.vy, -2400, 2400)
-      b.spin = (Math.random() - 0.5) * Math.min(3, Math.hypot(b.vx, b.vy) / 400)
+      const momentum = e?.type === 'pointerup'
+        ? 1 - smooth((e.timeStamp - held.lt - 20) / 110)
+        : 0
+      const limit = reduced ? 360 : 2400
+      b.vx = clamp(held.vx * momentum, -limit, limit)
+      b.vy = clamp(held.vy * momentum, -limit, limit)
+      b.spin = reduced
+        ? 0
+        : (Math.random() - 0.5) * Math.min(3, Math.hypot(b.vx, b.vy) / 400)
       // It settles where it was thrown to.
       b.ax = clamp(b.x + b.vx * 0.3, b.hw, W - b.hw)
       b.ay = clamp(b.y + b.vy * 0.3, b.hh, H - b.hh * 0.4)
@@ -736,24 +834,26 @@ const surf: Egg = {
         b.ay = Math.max(b.ay, seaTop)
       // thrown back in, or onto the sand
       const power = Math.min(1, 0.3 + Math.hypot(b.vx, b.vy) / 1600)
-      if (b.dropped)
+      if (b.dropped) {
         sfx.sand(power)
-      else
+      }
+      else {
         sfx.splash(power)
+        disturbRaft(b, b.vx, b.vy, power)
+      }
       held = null
     }
     stage.on(window, 'pointerup', release)
     stage.on(window, 'pointercancel', release)
+    stage.on(window, 'blur', () => release())
 
-    const uBoard = new Float32Array(MAX_BOARDS * 4)
-    const uBoardB = new Float32Array(MAX_BOARDS * 4)
     const enter = { response: 1, damping: 0.85 }
     const crestSpeed = sea.far / (TUNE.travel * TUNE.period)
+    const tiltLimit = Math.min(TUNE.maxTilt, W / 1200)
 
-    stage.frame((dt) => {
+    function advance(step: number): void {
       const before = time
-      time += dt
-      const step = Math.min(dt, 1 / 30)
+      time += step
 
       for (const b of boards) {
         const p = b.piece
@@ -805,9 +905,10 @@ const surf: Egg = {
                 continue
               const z = s - f.d
               const under = f.amp * Math.exp(-(z * z) / (Math.max(b.hh, 30) ** 2))
-              const pull = under * TUNE.carry * (0.35 + f.brk * 1.6)
+              const pull = under * TUNE.carry * (0.35 + f.brk * 1.6) * (reduced ? 0.12 : 1)
               b.vy += (-crestSpeed * (0.5 + f.brk) - b.vy) * Math.min(1, pull * step * 3)
-              b.spin += (Math.random() - 0.5) * pull * f.brk * step * 6
+              if (!reduced)
+                b.spin += (Math.random() - 0.5) * pull * f.brk * step * 6
             }
             // The backwash drags it out again.
             if (s < 20)
@@ -831,10 +932,12 @@ const surf: Egg = {
           }
         }
         // Riding the swell: lifted on the crests, tilted to the water's slope (in 3D), bobbing.
-        const afloat = b.beached ? 0 : 1
-        const h = sea.height(b.x, b.y, time) * afloat
-        const gx = (sea.height(b.x + 20, b.y, time) - sea.height(b.x - 20, b.y, time)) / 40
-        const gy = (sea.height(b.x, b.y + 20, time) - sea.height(b.x, b.y - 20, time)) / 40
+        const afloat = b.beached || isHeld
+          ? 0
+          : reduced ? 0.12 : 1
+        const h = afloat && sea.height(b.x, b.y, time) * afloat
+        const gx = afloat && (sea.height(b.x + 20, b.y, time) - sea.height(b.x - 20, b.y, time)) / 40
+        const gy = afloat && (sea.height(b.x, b.y + 20, time) - sea.height(b.x, b.y - 20, time)) / 40
         const bob = Math.sin(time * 1.7 + b.ax * 0.05) * 0.04 * afloat
         b.lift += (h - b.lift) * Math.min(1, step * 6)
         // World tilt into the board's own (turned) frame.
@@ -842,15 +945,19 @@ const surf: Egg = {
         const sn = Math.sin(b.turn)
         const lx = (gx * c + gy * sn) * afloat
         const ly = (-gx * sn + gy * c) * afloat
-        p.tiltX = clamp(ly * TUNE.tilt + bob, -TUNE.maxTilt, TUNE.maxTilt)
-        p.tiltY = clamp(-lx * TUNE.tilt + bob * 0.6, -TUNE.maxTilt, TUNE.maxTilt)
-        p.x = b.x - p.home.x
-        p.y = b.y - p.home.y - b.lift * 4
+        p.tiltX = clamp(ly * TUNE.tilt + bob, -tiltLimit, tiltLimit)
+        p.tiltY = clamp(-lx * TUNE.tilt + bob * 0.6, -tiltLimit, tiltLimit)
         p.angle = b.turn
         p.scale = b.scale * (1 + b.lift * 0.06 + (isHeld ? 0.06 : 0))
       }
 
       separate(boards, held?.board)
+      for (const b of boards) {
+        if (b.age < 1.8)
+          continue
+        b.piece.x = b.x - b.piece.home.x
+        b.piece.y = b.y - b.piece.home.y - b.lift * 4
+      }
 
       // Each wave heard as it comes: swelling, breaking just before it reaches the sand.
       for (const _ of sea.arrivals(before + WAVE_LEAD, time + WAVE_LEAD))
@@ -923,7 +1030,6 @@ const surf: Egg = {
           people.push(arrive(beach, ground, personSize))
       }
       movePeople(people, step, time, ground, beach, prints, beach.avoid)
-      prints.frame(step, ground.edge, ground.shore)
       if (beach.ball) {
         const fall = beach.ball.vz
         moveBall(beach.ball, step, ground, beach.solids, beach.umbrellas)
@@ -931,6 +1037,14 @@ const surf: Egg = {
         if (fall < -90 && beach.ball.vz > 0)
           sfx.bonk(Math.min(1, -fall / 500) * 0.7)
       }
+    }
+
+    stage.frame((dt) => {
+      // Water and objects keep a single clock. Only the physics needs smaller steps at low FPS.
+      const steps = Math.max(1, Math.ceil(dt * 30))
+      for (let i = 0; i < steps; i++)
+        advance(dt / steps)
+      prints.frame(dt, ground.edge, ground.shore)
 
       // Low to high: crabs, people, the ball, umbrellas over them, gulls on the sand over all; the
       // gulls in the air go over the boards too, on a layer of their own.
@@ -949,16 +1063,20 @@ const surf: Egg = {
       if (beach.ball && beach.ball.z < 30)
         drawBall(cx, beach.ball, night)
       for (const u of beach.umbrellas)
-        drawUmbrella(cx, u, step)
+        drawUmbrella(cx, u, dt)
       if (beach.ball && beach.ball.z >= 30)
         drawBall(cx, beach.ball, night)
       const sx = sky.ctx
-      sx.clearRect(0, 0, W, H)
+      if (skyDirty)
+        sx.clearRect(0, 0, W, H)
+      skyDirty = false
       for (const g of gulls) {
         // Up off the sand it's above the boards.
         const ctx = g.height > 2 || g.flying > 0.5
           ? sx
           : cx
+        if (ctx === sx)
+          skyDirty = true
         ctx.save()
         ctx.translate(g.x, g.y - g.height * 0.15)
         ctx.rotate(g.heading + Math.PI / 2)
@@ -968,8 +1086,9 @@ const surf: Egg = {
       }
       if (mask) {
         // Only the beach needs it: below the sand there's nothing on these layers but passing gulls.
-        nightfall(cx, W, H, mask, sandBottom + TUNE.runup + 60)
-        nightfall(sx, W, H, mask, sandBottom + TUNE.runup + 60)
+        nightfall(cx, W, H, mask, beachHeight)
+        if (skyDirty)
+          nightfall(sx, W, H, mask)
         beach.glow(cx, time)
       }
       if (beach.fire && night)
@@ -977,58 +1096,46 @@ const surf: Egg = {
 
       drawLapping(lap.ctx, boards, held?.board, time, W, H, night)
 
-      // Hand the boards to the shader.
-      let n = 0
-      for (const b of boards) {
-        if (b.delay > 0)
-          continue
-        const p = b.piece
-        const k = p.scale / b.scale
-        uBoard.set([
-          p.home.x + p.x,
-          p.home.y + p.y,
-          b.hw * k,
-          b.hh * k,
-        ], n * 4)
-        uBoardB.set([
-          p.angle,
-          10 * p.scale,
-          held?.board === b
-            ? 0.6
-            : 1,
-          held?.board === b
-            ? 1.5
-            : b.lift,
-        ], n * 4)
-        n++
+      // React only to sustained stalls, with hysteresis before raising the resolution again.
+      if (time > 2) {
+        pressure = clamp(pressure + (dt > 0.038
+          ? dt
+          : dt < 0.021
+            ? -dt
+            : 0), -4, 1.5)
+        if (pressure >= 1.5 || pressure <= -4) {
+          const target = Math.min(layer.dpr, Math.max(0.65, dpr + (pressure > 0
+            ? -0.2
+            : 0.1)))
+          if (Math.abs(dpr - target) > 0.01) {
+            dpr = target
+            canvas.width = Math.round(W * dpr)
+            canvas.height = Math.round(H * dpr)
+          }
+          pressure = 0
+        }
       }
+      maps.render(boards, held?.board, time, dt)
 
       gl.viewport(0, 0, canvas.width, canvas.height)
-      gl.useProgram(program)
-      gl.uniform2f(loc.res, canvas.width, canvas.height)
-      gl.uniform1f(loc.dpr, dpr)
-      gl.uniform1f(loc.time, time)
-      gl.uniform1f(loc.shore, H * TUNE.shore)
-      gl.uniform1f(loc.far, sea.far)
-      gl.uniform1f(loc.night, night ? 1 : 0)
-      gl.uniform4fv(loc.light, uLight)
-      gl.uniform1i(loc.lights, night
+      water.use()
+      water.set('uDpr', dpr)
+      water.set('uTime', time)
+      water.set('uNight', night ? 1 : 0)
+      if (night)
+        water.set('uLight', uLight)
+      water.set('uLights', night
         ? Math.min(8, lights.length)
         : 0)
-      gl.uniform1f(loc.dune, dune)
-      gl.uniform4fv(loc.board, uBoard)
-      gl.uniform4fv(loc.boardB, uBoardB)
-      gl.uniform1i(loc.count, n)
       gl.bindVertexArray(vao)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     })
 
-    return () => {
-      sfx.dispose()
+    return (instant) => {
+      maps.dispose()
       // Back into cards on the way home.
       for (const b of boards)
-        b.dress?.undress()
-      gl.deleteProgram(program)
+        b.dress?.undress(instant)
       gl.deleteVertexArray(vao)
     }
   },
@@ -1093,7 +1200,7 @@ function moveCrabs(crabs: Crab[], sea: Sea, time: number, dt: number, pointer: {
     const py = c.y - pointer.y
     const near = Math.hypot(px, py)
     let speed = 46 * (0.6 + 0.4 * Math.max(0, Math.sin(time * 2.3 + c.wander * 3)))
-    if (near < 110) {
+    if (near > 0 && near < 110) {
       vx += (px / near) * 2.5
       vy += (py / near) * 1.5
       speed = 150
@@ -1194,6 +1301,8 @@ function drawLapping(ctx: CanvasRenderingContext2D, boards: Board[], held: Board
     // Bubbles round the rim.
     const around = (w + h) * 4
     const count = Math.floor(around / 7)
+    ctx.fillStyle = `${foam}0.41)`
+    ctx.beginPath()
     for (let i = 0; i < count; i++) {
       const seed = Math.sin(i * 12.9898 + b.ax * 0.1) * 43758.5453
       const rnd = seed - Math.floor(seed)
@@ -1204,11 +1313,10 @@ function drawLapping(ctx: CanvasRenderingContext2D, boards: Board[], held: Board
         continue
       const out = 1 + (Math.sin(t * (1.5 + rnd * 2) + i) * 0.5 + 0.5) * 3 * rnd
       const size = 0.5 + rnd * 1.1
-      ctx.fillStyle = `${foam}${(0.2 + 0.4 * clump * (1 - out / 5)).toFixed(2)})`
-      ctx.beginPath()
+      ctx.moveTo(x + nx * out + size, y + ny * out)
       ctx.arc(x + nx * out, y + ny * out, size, 0, Math.PI * 2)
-      ctx.fill()
     }
+    ctx.fill()
     ctx.restore()
   }
 }
@@ -1373,19 +1481,58 @@ function hits(b: Board, x: number, y: number): boolean {
   return Math.abs(dx * c - dy * s) <= b.hw * k && Math.abs(dx * s + dy * c) <= b.hh * k
 }
 
-/** Boards bump instead of overlapping: each overlapping pair is pushed apart along its shallower axis. */
+/** Reject distant pairs by radius, then use the four edge normals of the two oriented rectangles. */
 function separate(boards: Board[], held: Board | undefined): void {
   for (let i = 0; i < boards.length; i++) {
     const a = boards[i]!
     if (a.delay > 0 || a.age < 1.8)
       continue
+    const ca = Math.cos(a.turn)
+    const sa = Math.sin(a.turn)
+    const ka = a.piece.scale / a.scale
     for (let j = i + 1; j < boards.length; j++) {
       const b = boards[j]!
       if (b.delay > 0 || b.age < 1.8)
         continue
-      const ox = a.hw + b.hw - Math.abs(a.x - b.x)
-      const oy = a.hh + b.hh - Math.abs(a.y - b.y)
-      if (ox <= 0 || oy <= 0)
+      const dx = a.x - b.x
+      const dy = a.y - b.y
+      const kb = b.piece.scale / b.scale
+      if (dx * dx + dy * dy >= (a.radius * ka + b.radius * kb) ** 2)
+        continue
+      const cb = Math.cos(b.turn)
+      const sb = Math.sin(b.turn)
+      let overlap = Infinity
+      let nx = 0
+      let ny = 0
+      for (let axis = 0; axis < 4; axis++) {
+        const c = axis < 2
+          ? ca
+          : cb
+        const s = axis < 2
+          ? sa
+          : sb
+        const x = axis % 2
+          ? -s
+          : c
+        const y = axis % 2
+          ? c
+          : s
+        const ra = ka * (a.hw * Math.abs(ca * x + sa * y) + a.hh * Math.abs(ca * y - sa * x))
+        const rb = kb * (b.hw * Math.abs(cb * x + sb * y) + b.hh * Math.abs(cb * y - sb * x))
+        const distance = dx * x + dy * y
+        const depth = ra + rb - Math.abs(distance)
+        if (depth < overlap) {
+          overlap = depth
+          if (depth <= 0)
+            break
+          const sign = distance < 0
+            ? -1
+            : 1
+          nx = x * sign
+          ny = y * sign
+        }
+      }
+      if (overlap <= 0)
         continue
       const wa = a === held
         ? 0
@@ -1393,21 +1540,18 @@ function separate(boards: Board[], held: Board | undefined): void {
           ? 1
           : 0.5
       const wb = 1 - wa
-      if (ox < oy) {
-        const s = Math.sign(a.x - b.x) || 1
-        a.x += s * ox * wa * 0.5
-        b.x -= s * ox * wb * 0.5
-        const v = (a.vx - b.vx) * 0.5
-        a.vx -= v * wa
-        b.vx += v * wb
-      }
-      else {
-        const s = Math.sign(a.y - b.y) || 1
-        a.y += s * oy * wa * 0.5
-        b.y -= s * oy * wb * 0.5
-        const v = (a.vy - b.vy) * 0.5
-        a.vy -= v * wa
-        b.vy += v * wb
+      const correction = overlap * 0.65
+      a.x += nx * correction * wa
+      a.y += ny * correction * wa
+      b.x -= nx * correction * wb
+      b.y -= ny * correction * wb
+      // Only cancel the closing speed. Tangential drift is free to slide along the other raft.
+      const speed = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+      if (speed < 0) {
+        a.vx -= nx * speed * wa
+        a.vy -= ny * speed * wa
+        b.vx += nx * speed * wb
+        b.vy += ny * speed * wb
       }
     }
   }
@@ -1428,24 +1572,4 @@ function scatter(n: number, x0: number, y0: number, x1: number, y1: number): { x
       y: y0 + (cy + 0.5 + (Math.random() - 0.5) * 0.5) * (h / rows),
     }
   })
-}
-
-function link(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
-  const program = gl.createProgram()
-  for (const [type, src] of [
-    [gl.VERTEX_SHADER, vs],
-    [gl.FRAGMENT_SHADER, fs],
-  ] as const) {
-    const shader = gl.createShader(type)!
-    gl.shaderSource(shader, src)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-      throw new Error(`[surf] shader: ${gl.getShaderInfoLog(shader)}`)
-    gl.attachShader(program, shader)
-    gl.deleteShader(shader)
-  }
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-    throw new Error(`[surf] link: ${gl.getProgramInfoLog(program)}`)
-  return program
 }

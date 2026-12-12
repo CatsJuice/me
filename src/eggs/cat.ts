@@ -1,8 +1,7 @@
 import type { Look } from './cat-draw'
 import type { Piece } from './stage'
 import type { Egg } from './types'
-import { BLACK, drawCat, lookAt, rig, strike, WHITE } from './cat-draw'
-import { Sfx } from './sfx'
+import { BLACK, drawCat, headOf, lookAt, strike, WHITE } from './cat-draw'
 
 /**
  * A cat. It drops from over the egg button onto the card under it, has a good look at you, and then gets
@@ -41,7 +40,18 @@ const rand = (a: number, b: number): number => a + Math.random() * (b - a)
 interface Surface { piece: Piece | null, left: number, right: number, y: number }
 
 /** A card coming down, or down. */
-interface Fall { piece: Piece, x: number, y: number, a: number, vx: number, vy: number, va: number, down: boolean, rest: number }
+interface Fall {
+  piece: Piece
+  x: number
+  y: number
+  a: number
+  vx: number
+  vy: number
+  va: number
+  down: boolean
+  rest: number
+  ground: number
+}
 
 /** One thing the cat is doing; `step` is called each frame it isn't held or asleep, until it says it's done. */
 interface Task { step: (dt: number) => boolean, done: () => void }
@@ -49,14 +59,17 @@ interface Task { step: (dt: number) => boolean, done: () => void }
 const cat: Egg = {
   id: 'cat',
   hint: 'eggHintCat',
+  touchHint: 'eggHintTouchCat',
   start(stage) {
     const W = stage.width
     const H = stage.height
     const cards = stage.pieces(['card'])
-    if (!cards.length)
+    if (!cards.length) {
+      stage.end()
       return
-    const sfx = new Sfx()
-    const { canvas, ctx } = stage.layer2d()
+    }
+    const sfx = stage.sfx()
+    const { canvas, ctx } = stage.layer2d({ maxDpr: stage.maxDpr })
     const root = document.documentElement
     stage.style(root, { cursor: '' })
 
@@ -71,6 +84,7 @@ const cat: Egg = {
 
     // ———— The cards: where they are, whether they've gone ————
     const falls = new Map<Piece, Fall>()
+    const moving = new Set<Fall>()
     const wobble = new Map<Piece, { a: number, v: number }>()
     const guarded = new Map<Piece, number>()
     let clock = 0
@@ -113,7 +127,7 @@ const cat: Egg = {
       if (falls.has(p))
         return
       const w = wobble.get(p)
-      falls.set(p, {
+      const f: Fall = {
         piece: p,
         x: p.home.x + p.x,
         y: p.home.y + p.y,
@@ -123,21 +137,28 @@ const cat: Egg = {
         va: dir * rand(2.2, 3.4),
         down: false,
         rest: 0,
-      })
+        ground: H - 2,
+      }
+      falls.set(p, f)
+      moving.add(f)
       wobble.delete(p)
       p.z = 5 + falls.size
     }
-    /** How far up the pile is, here. */
-    function pileAt(x: number, w: number): number {
-      let n = 0
+    /** Only a new arrival needs to find its support. An older card never floats up to meet it. */
+    function support(x: number, w: number): number {
+      let y = H - 2
       for (const f of falls.values()) {
-        if (f.down && Math.abs(f.x - x) < w * 0.7)
-          n++
+        if (!f.down)
+          continue
+        const box = f.piece.home
+        const width = box.w * Math.abs(Math.cos(f.rest)) + box.h * Math.abs(Math.sin(f.rest))
+        if (Math.abs(f.x - x) < (width + w) * 0.35)
+          y = Math.min(y, f.ground - 7)
       }
-      return n * 7
+      return y
     }
     function runFalls(dt: number): void {
-      for (const f of falls.values()) {
+      for (const f of moving) {
         const { w, h } = f.piece.home
         if (!f.down) {
           f.vy += TUNE.gravity * dt
@@ -146,18 +167,21 @@ const cat: Egg = {
           f.a += f.va * dt
           f.vx *= 1 - dt * 0.4
           const half = Math.abs(w / 2 * Math.sin(f.a)) + Math.abs(h / 2 * Math.cos(f.a))
-          const ground = H - 2 - pileAt(f.x, w)
+          const width = Math.abs(w * Math.cos(f.a)) + Math.abs(h * Math.sin(f.a))
+          const ground = support(f.x, width)
           if (f.y + half >= ground) {
             f.y = ground - half
             if (f.vy > 420) {
               sfx.thud(Math.min(1, f.vy / 1600))
-              stage.shake(Math.min(5, f.vy / 400))
+              if (!stage.reduced)
+                stage.shake(Math.min(5, f.vy / 400))
               f.vy *= -0.22
               f.va *= 0.45
               f.vx *= 0.6
             }
             else {
               f.down = true
+              f.ground = ground
               f.rest = Math.round(f.a / (Math.PI / 2)) * (Math.PI / 2) + rand(-0.12, 0.12)
             }
           }
@@ -166,8 +190,9 @@ const cat: Egg = {
           // settle flat
           f.a += (f.rest - f.a) * (1 - Math.exp(-dt * 8))
           const half = Math.abs(w / 2 * Math.sin(f.a)) + Math.abs(h / 2 * Math.cos(f.a))
-          f.y = Math.min(f.y, H - 2 - half)
-          f.y += ((H - 2 - half - pileAt(f.x, w) + 7) - f.y) * (1 - Math.exp(-dt * 10))
+          f.y = f.ground - half
+          if (Math.abs(f.rest - f.a) < 0.0005)
+            moving.delete(f)
         }
         f.piece.x = f.x - f.piece.home.x
         f.piece.y = f.y - f.piece.home.y
@@ -255,6 +280,11 @@ const cat: Egg = {
     let leaving = false
     let held = false
     let asleep = 0
+    let landedAt = -Infinity
+    function land(): void {
+      landedAt = clock
+      sfx.pat()
+    }
     let fond = 0
     let rubbed = 0
     /** How far it's been stroked since the button went down. */
@@ -282,11 +312,18 @@ const cat: Egg = {
       in: false,
       t: 0,
     }
+    let contact: number | null = null
     stage.on(window, 'pointermove', (e) => {
+      if (contact !== null && e.pointerId !== contact)
+        return
       const now = performance.now()
       const dt = Math.max(1, now - pointer.t) / 1000
-      pointer.vx = (e.clientX - pointer.x) / dt
-      pointer.vy = (e.clientY - pointer.y) / dt
+      pointer.vx = pointer.in
+        ? (e.clientX - pointer.x) / dt
+        : 0
+      pointer.vy = pointer.in
+        ? (e.clientY - pointer.y) / dt
+        : 0
       if (held) {
         const d = Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y)
         rubbed += d
@@ -307,7 +344,7 @@ const cat: Egg = {
 
     /** Where its head is, and whether a point is on the cat. */
     const head = (): { x: number, y: number } => {
-      const h = rig(L).head
+      const h = headOf(L)
       return { x: me.x + me.dir * h.x * S, y: me.y + h.y * S }
     }
     function onCat(x: number, y: number): boolean {
@@ -319,31 +356,46 @@ const cat: Egg = {
 
     let downAt: { x: number, y: number } | null = null
     stage.on(window, 'pointerdown', (e) => {
-      if (e.button !== 0 || leaving)
+      if (e.button !== 0 || leaving || contact !== null || (e.target as Element | null)?.closest?.('button, .bar-actions'))
         return
+      contact = e.pointerId
+      pointer.x = e.clientX
+      pointer.y = e.clientY
+      pointer.t = performance.now()
+      pointer.in = true
+      pointer.vx = pointer.vy = 0
+      e.preventDefault()
       if (me.airborne || !onCat(e.clientX, e.clientY)) {
-        // anywhere else (but the buttons up top): a laser pointer
-        if ((e.target as Element | null)?.closest?.('button, .bar-actions'))
-          return
-        e.preventDefault()
         laser.on = true
         laser.x = e.clientX
         laser.y = e.clientY
         return
       }
-      e.preventDefault()
       held = true
       rubbed = 0
       stroked = 0
       downAt = { x: e.clientX, y: e.clientY }
     })
-    const off = (): void => {
+    const cancel = (): void => {
+      contact = null
+      held = false
+      rubbed = stroked = 0
+      downAt = null
+      pointer.in = false
       laser.on = false
     }
-    stage.on(window, 'pointercancel', off)
-    stage.on(window, 'blur', off)
+    stage.on(window, 'pointercancel', (e) => {
+      if (e.pointerId === contact)
+        cancel()
+    })
+    stage.on(window, 'blur', cancel)
     stage.on(window, 'pointerup', (e) => {
-      off()
+      if (e.pointerId !== contact)
+        return
+      contact = null
+      laser.on = false
+      if (e.pointerType === 'touch')
+        pointer.in = false
       if (!held)
         return
       held = false
@@ -373,6 +425,39 @@ const cat: Egg = {
     const mid = (s: Surface): number => s.piece
       ? (s.left + s.right) / 2
       : me.x
+
+    /** The first surface below the paws, including cards lying on their sides in the pile. */
+    function beneath(x: number, y: number, pileOnly = false): number {
+      let ground = floor.y
+      for (const p of cards) {
+        const { w, h } = p.home
+        const f = falls.get(p)
+        if (!f) {
+          const top = p.home.y - h / 2
+          if (!pileOnly && Math.abs(x - p.home.x) <= w / 2 && top >= y - 1)
+            ground = Math.min(ground, top)
+          continue
+        }
+        if (!f.down)
+          continue
+        // Intersect a vertical line with both pairs of sides of the rotated rectangle.
+        const c = Math.cos(f.a)
+        const s = Math.sin(f.a)
+        const dx = x - f.x
+        if (Math.abs(dx) > (Math.abs(w * c) + Math.abs(h * s)) / 2)
+          continue
+        const a = Math.abs(s) > 0.0001
+          ? (-dx * c / s - w / (2 * Math.abs(s)))
+          : -Infinity
+        const b = Math.abs(c) > 0.0001
+          ? (dx * s / c - h / (2 * Math.abs(c)))
+          : -Infinity
+        const top = f.y + Math.max(a, b)
+        if (top >= y - 1)
+          ground = Math.min(ground, top)
+      }
+      return ground
+    }
 
     // ———— Tasks: walking, jumping, waiting, swiping ————
     function run(t: Omit<Task, 'done'>): Promise<void> {
@@ -425,11 +510,13 @@ const cat: Egg = {
       const from = { x: me.x, y: me.y }
       const was = me.surf
       // a card standing on its own goes when it's kicked off from
-      if (was.piece && lonely(was.piece) && !isGuarded(was.piece) && !overCard(was.piece))
+      if (!stage.reduced && was.piece && lonely(was.piece) && !isGuarded(was.piece) && !overCard(was.piece))
         fall(was.piece, -me.dir, 110)
       const up = from.y - to.y
       const T = 0.38 + Math.hypot(x - from.x, up) / 1500
-      const arc = 26 + Math.max(0, up) * 0.32
+      const arc = stage.reduced
+        ? 8
+        : 26 + Math.max(0, up) * 0.32
       me.airborne = true
       want.crouch = 0
       sfx.swish()
@@ -447,7 +534,7 @@ const cat: Egg = {
       L.air = 0
       me.surf = to
       me.y = to.y
-      sfx.pat()
+      land()
       want.crouch = 0.7
       await wait(0.16)
       want.crouch = 0
@@ -795,7 +882,7 @@ const cat: Egg = {
       me.airborne = false
       L.air = 0
       me.y = from.y
-      sfx.pat()
+      land()
       want.crouch = 0.7
       await wait(0.12)
       want.crouch = 0
@@ -827,7 +914,7 @@ const cat: Egg = {
             continue
           }
           const m = 14 * S
-          const aim = clamp(to === s
+          const aim = clamp(to.piece === s.piece
             ? p.x
             : mid(to), to.left + m, to.right - m)
           await dash(() => clamp(aim, me.surf.left + m, me.surf.right - m))
@@ -957,6 +1044,8 @@ const cat: Egg = {
       ] as const)
         want[k] = 0
       want.front = 0.2
+      if (me.surf !== floor && !me.surf.piece)
+        await jump(floor, me.x)
       for (;;) {
         await pursue()
         if (leaving)
@@ -984,9 +1073,10 @@ const cat: Egg = {
           : me.x
         const from = { x: me.x, y: me.y }
         me.dir = -1
-        me.airborne = true
-        sfx.swish()
-        let t = 0
+        me.airborne = !stage.reduced
+        if (!stage.reduced)
+          sfx.swish()
+        let t = stage.reduced ? 1 : 0
         await run({
           step: (dt) => {
             t = Math.min(1, t + dt / (0.28 + below.y / 2000))
@@ -1000,7 +1090,7 @@ const cat: Egg = {
         L.air = 0
         me.surf = below
         me.y = below.y
-        sfx.pat()
+        land()
         want.crouch = 0.8
         await wait(0.18)
         want.crouch = 0
@@ -1030,6 +1120,11 @@ const cat: Egg = {
     }
     async function roam(): Promise<void> {
       want.sit = 0
+      if (stage.reduced) {
+        // Keep the laser, strokes and little gestures, without automatic jumps and card drops.
+        want.sit = 1
+        return
+      }
       for (;;) {
         if (leaving)
           return
@@ -1071,7 +1166,11 @@ const cat: Egg = {
         // Done. Down, a proud look at you, and a nap on the heap.
         if (me.surf.piece)
           await jump(floor, clamp(me.x + me.dir * 60 * S, 60, W - 60))
-        await walkTo(clamp(W / 2 + rand(-80, 80), 60, W - 60))
+        const napX = clamp(W / 2 + rand(-80, 80), 60, W - 60)
+        await walkTo(napX)
+        const bed = beneath(napX, 0, true)
+        if (bed < floor.y - 8 && !leaving)
+          await jump({ ...floor, y: bed }, napX)
         want.sit = 1
         staring = true
         want.front = 1
@@ -1089,6 +1188,10 @@ const cat: Egg = {
 
     // ———— Each frame ————
     let blinkAt = rand(2, 5)
+    let lastPaint = 0
+    let lastCat: { x: number, y: number, shadow: number } | null = null
+    let lastDot: { x: number, y: number } | null = null
+    let lastPurr = 0
     stage.frame((dt) => {
       dt = Math.min(dt, 0.05)
       clock += dt
@@ -1108,15 +1211,21 @@ const cat: Egg = {
         fond = Math.min(1.2, fond + Math.min(rubbed, 80) / (1400 * S))
         rubbed = 0
       }
-      const purring = held
-        ? 0.9
-        : asleep > 0
-          ? 0.35
-          : 0
-      sfx.purr(purring)
+      const purring = leaving || sfx.muted
+        ? 0
+        : held
+          ? 0.9
+          : asleep > 0
+            ? 0.35
+            : 0
+      if (purring !== lastPurr) {
+        sfx.purr(purring)
+        lastPurr = purring
+      }
       // the laser: it's off after that, whatever it was doing (once it's landed)
       if (laser.on && !chasing && !held && !me.airborne && !leaving)
         void chase()
+      const walk = L.walk
       if (!idle && task && !leaving) {
         if (task.step(dt)) {
           const t = task
@@ -1124,8 +1233,12 @@ const cat: Egg = {
           t.done()
         }
       }
-      if (!task || idle)
+      if (walk === L.walk)
         L.stride = Math.max(0, L.stride - dt * 5)
+      if (asleep > 0 && L.sleep > 0.99 && !held && !leaving && clock - lastPaint < 1 / 24)
+        return
+      dt = clock - lastPaint
+      lastPaint = clock
 
       // where it's looking: at the cursor if it's close, or you if staring
       const hd = head()
@@ -1202,6 +1315,10 @@ const cat: Egg = {
         : held
           ? 4
           : 2.2)
+      const since = clock - landedAt
+      const landing = since < 0.55 && !stage.reduced
+        ? Math.sin(since * 15) * Math.exp(-since * 6)
+        : 0
       // blinking
       blinkAt -= dt
       if (blinkAt < 0) {
@@ -1225,7 +1342,7 @@ const cat: Egg = {
       }
       else {
         L.paw = Math.max(0, L.paw - dt * 8)
-        const fast = Math.hypot(pointer.vx, pointer.vy) > 900
+        const fast = performance.now() - pointer.t < 90 && Math.hypot(pointer.vx, pointer.vy) > 900
         if (fast && near && Math.hypot(dx, dy) < 90 * S && !idle && !me.airborne && !laser.on) {
           bat = 0
           playful = true
@@ -1252,23 +1369,33 @@ const cat: Egg = {
             : ''
 
       // ——— draw ———
-      ctx.clearRect(0, 0, W, H)
-      // its shadow on whatever it's on
+      if (lastCat) {
+        ctx.clearRect(lastCat.x - 96 * S, lastCat.y - 150 * S, 192 * S, 180 * S)
+        ctx.clearRect(lastCat.x - 45 * S, lastCat.shadow - 10 * S, 90 * S, 20 * S)
+      }
+      if (lastDot) {
+        ctx.clearRect(lastDot.x - 18, lastDot.y - 18, 36, 36)
+        lastDot = null
+      }
       const ground = me.airborne
-        ? me.surf.y
+        ? beneath(me.x, me.y)
         : me.y
+      lastCat = { x: me.x, y: me.y, shadow: ground }
+      const lift = Math.max(0, Math.min(1, (ground - me.y) / (180 * S)))
+      ctx.globalAlpha = (1 - lift) ** 1.5
       ctx.fillStyle = stage.dark
         ? 'rgba(0, 0, 0, 0.35)'
         : 'rgba(40, 20, 20, 0.16)'
       ctx.beginPath()
-      ctx.ellipse(me.x, ground, 34 * S, 4.5 * S, 0, 0, Math.PI * 2)
+      ctx.ellipse(me.x, ground, (34 + 6 * lift) * S, (4.5 + 3 * lift) * S, 0, 0, Math.PI * 2)
       ctx.fill()
+      ctx.globalAlpha = 1
       ctx.save()
       ctx.translate(me.x, me.y)
       ctx.scale(me.dir * S, S)
       drawCat(ctx, L, stage.dark
         ? WHITE
-        : BLACK)
+        : BLACK, landing)
       ctx.restore()
       // asleep: z z z
       if (L.sleep > 0.5 && !held) {
@@ -1285,8 +1412,13 @@ const cat: Egg = {
       }
       // the laser dot, with a shiver to it
       if (laser.on) {
-        const x = laser.x + rand(-0.6, 0.6)
-        const y = laser.y + rand(-0.6, 0.6)
+        const x = laser.x + (stage.reduced
+          ? 0
+          : rand(-0.6, 0.6))
+        const y = laser.y + (stage.reduced
+          ? 0
+          : rand(-0.6, 0.6))
+        lastDot = { x, y }
         const glow = ctx.createRadialGradient(x, y, 0, x, y, 16)
         glow.addColorStop(0, 'rgba(255, 40, 40, 0.85)')
         glow.addColorStop(0.22, 'rgba(255, 30, 30, 0.45)')
@@ -1304,12 +1436,13 @@ const cat: Egg = {
 
     return async (instant) => {
       leaving = true
-      task?.done()
+      // Drop the old task just as a laser chase does. Resolving it here would
+      // continue the earlier jump (including its landing sound) over the exit.
       task = null
       bat = -1
       prey = null
       press = null
-      laser.on = false
+      cancel()
       for (const k of [
         'hunt',
         'wiggle',
@@ -1320,7 +1453,7 @@ const cat: Egg = {
       ] as const)
         want[k] = 0
       sfx.purr(0)
-      if (instant) {
+      if (instant || stage.reduced || stage.skip.aborted) {
         sfx.dispose()
         return
       }
@@ -1340,20 +1473,14 @@ const cat: Egg = {
       }
       me.dir = away
       me.airborne = true
-      let t = 0
-      await new Promise<void>((resolve) => {
-        const tick = (): void => {
-          t = Math.min(1, t + 1 / 40)
-          me.x = lerp(from.x, to.x, t)
-          me.y = lerp(from.y, to.y, t) - 4 * 60 * t * (1 - t)
-          L.air = Math.sin(Math.PI * t)
-          if (t >= 1)
-            resolve()
-          else
-            setTimeout(tick, 16)
-        }
-        tick()
-      })
+      const start = performance.now()
+      stage.frame(() => {
+        const t = Math.min(1, (performance.now() - start) / 430)
+        me.x = lerp(from.x, to.x, t)
+        me.y = lerp(from.y, to.y, t) - 4 * 60 * t * (1 - t)
+        L.air = Math.sin(Math.PI * t)
+      }, -1)
+      await stage.wait(0.44)
       canvas.style.opacity = '0'
       sfx.dispose()
     }

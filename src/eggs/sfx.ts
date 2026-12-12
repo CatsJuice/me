@@ -1,5 +1,5 @@
 /**
- * Sounds for the eggs, synthesised on the spot with Web Audio (no files to fetch): a coin, motors,
+ * Sounds for the eggs, synthesised with Web Audio, with streamed music: a coin, motors,
  * the claw's clack, boxes knocking about, a jingle for a prize, a vacuum cleaner, wind and snow, things blowing up, and music. Start it from
  * a user gesture.
  */
@@ -53,33 +53,39 @@ function changed(): void {
 }
 
 export class Sfx {
-  private readonly ctx: AudioContext | null
-  private readonly out: GainNode | null
-  private readonly noise: AudioBuffer | null
+  private ctx: AudioContext | null = null
+  private out: GainNode | null = null
+  private noise: AudioBuffer | null = null
   private motor: { osc: OscillatorNode, hum: OscillatorNode, gain: GainNode, filter: BiquadFilterNode, lfo: OscillatorNode } | null = null
   private vac: { air: GainNode, band: BiquadFilterNode, whine: OscillatorNode, whineGain: GainNode, src: AudioBufferSourceNode } | null = null
   private gale: { gain: GainNode, filter: BiquadFilterNode } | null = null
   private rumble: { gain: GainNode } | null = null
   private sea: { gain: GainNode, filter: BiquadFilterNode } | null = null
   /** Music goes through its own gain, so it can fade in and out slowly while the effects cut. */
-  private readonly band: GainNode | null
-  private tune: { src: AudioBufferSourceNode, level: number } | null = null
+  private band: GainNode | null = null
+  private tune: { url: string, level: number, audio?: HTMLAudioElement } | null = null
+  private seaLevel = 0
   private gone = false
 
   constructor() {
-    let ctx: AudioContext | null = null
+    live.add(this)
+    changed()
+    document.addEventListener('visibilitychange', this.visibility)
+    this.connect()
+  }
+
+  private connect(): void {
+    if (this.ctx || this.gone || muted || document.hidden)
+      return
+    let ctx: AudioContext
     try {
       ctx = new AudioContext()
     }
-    catch {}
-    this.ctx = ctx
-    if (!ctx) {
-      this.out = null
-      this.band = null
-      this.noise = null
+    catch {
       return
     }
-    void ctx.resume()
+    this.ctx = ctx
+    void ctx.resume().catch(() => {})
     this.out = ctx.createGain()
     this.out.gain.value = muted
       ? 0
@@ -92,13 +98,23 @@ export class Sfx {
       ? 0
       : 1
     this.band.connect(ctx.destination)
-    live.add(this)
-    changed()
     const len = ctx.sampleRate
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate)
     const data = this.noise.getChannelData(0)
     for (let i = 0; i < len; i++)
       data[i] = Math.random() * 2 - 1
+    if (this.seaLevel)
+      this.seaBed(this.seaLevel)
+  }
+
+  private readonly visibility = (): void => {
+    if (document.hidden) {
+      this.tune?.audio?.pause()
+      void this.ctx?.suspend().catch(() => {})
+    }
+    else {
+      this.follow()
+    }
   }
 
   get muted(): boolean {
@@ -112,6 +128,7 @@ export class Sfx {
 
   /** Takes up the mute: effects cut at once, music fades. */
   follow(): void {
+    this.connect()
     const { ctx, out, band } = this
     if (!ctx || !out || !band || this.gone)
       return
@@ -126,31 +143,36 @@ export class Sfx {
       : 1, t + (muted
       ? 0.9
       : 1.4))
+    if (muted) {
+      this.tune?.audio?.pause()
+    }
+    else if (!document.hidden) {
+      void ctx.resume().catch(() => {})
+      this.playMusic()
+    }
   }
 
-  /** Music under it all, looped, fading in once it's loaded; `level` 0–1. */
+  /** Stream long songs. A muted visit never opens the file or decodes a full PCM buffer. */
   music(url: string, level = 0.3): void {
-    const { ctx, band } = this
-    if (!ctx || !band || this.tune)
+    this.tune = { url, level }
+    this.playMusic()
+  }
+
+  private playMusic(): void {
+    const { ctx, band, tune } = this
+    if (!ctx || !band || !tune || this.gone || muted || document.hidden)
       return
-    void fetch(url)
-      .then(r => r.arrayBuffer())
-      .then(data => ctx.decodeAudioData(data))
-      .then((buffer) => {
-        if (this.gone || this.tune)
-          return
-        const src = ctx.createBufferSource()
-        src.buffer = buffer
-        src.loop = true
-        const g = ctx.createGain()
-        const t = ctx.currentTime
-        g.gain.setValueAtTime(0, t)
-        g.gain.linearRampToValueAtTime(level, t + 3)
-        src.connect(g).connect(band)
-        src.start(t)
-        this.tune = { src, level }
-      })
-      .catch(() => {})
+    if (!tune.audio) {
+      const audio = new Audio()
+      audio.loop = true
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0, ctx.currentTime)
+      gain.gain.linearRampToValueAtTime(tune.level, ctx.currentTime + 3)
+      ctx.createMediaElementSource(audio).connect(gain).connect(band)
+      audio.src = tune.url
+      tune.audio = audio
+    }
+    void tune.audio.play().catch(() => {})
   }
 
   private get now(): number {
@@ -313,6 +335,8 @@ export class Sfx {
     if (!ctx || !out || !noise)
       return
     if (!this.vac) {
+      if (!on)
+        return
       const src = ctx.createBufferSource()
       src.buffer = noise
       src.loop = true
@@ -709,6 +733,7 @@ export class Sfx {
 
   /** The sea, always there under the waves: a low, slowly breathing wash; `level` 0–1. */
   seaBed(level: number): void {
+    this.seaLevel = level
     const { ctx, out } = this
     const water = this.water
     if (!ctx || !out || !water)
@@ -914,23 +939,35 @@ export class Sfx {
   }
 
   dispose(): void {
-    const ctx = this.ctx
-    if (!ctx || this.gone)
+    if (this.gone)
       return
     this.gone = true
     live.delete(this)
     changed()
+    document.removeEventListener('visibilitychange', this.visibility)
+    const { ctx, band } = this
+    if (!ctx || !band)
+      return
+    const audio = this.tune?.audio
+    const fade = audio && !audio.paused && !document.hidden
+      ? 0.45
+      : 0.05
     const t = ctx.currentTime
-    this.out?.gain.setTargetAtTime(0, t, 0.05)
-    // the music fades out rather than stopping dead
-    const band = this.band!
+    this.out?.gain.setTargetAtTime(0, t, 0.02)
     band.gain.cancelScheduledValues(t)
     band.gain.setValueAtTime(band.gain.value, t)
-    band.gain.linearRampToValueAtTime(0, t + (this.tune
-      ? 1.2
-      : 0.05))
-    setTimeout(() => void ctx.close(), this.tune
-      ? 1300
-      : 400)
+    band.gain.linearRampToValueAtTime(0, t + fade)
+    const release = (): void => {
+      if (audio) {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+      }
+      void ctx.close().catch(() => {})
+    }
+    if (document.hidden || ctx.state !== 'running')
+      release()
+    else
+      setTimeout(release, fade * 1000 + 50)
   }
 }

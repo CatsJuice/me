@@ -3,8 +3,7 @@ import type { Piece } from './stage'
 import type { Egg } from './types'
 import * as THREE from 'three'
 import { t } from '../core/i18n'
-import { Sfx } from './sfx'
-import { snapshot } from './snapshot'
+import { snapshots } from './snapshot'
 
 /**
  * A card show. The page's cards fly together into a deck of playing cards (each keeps its own
@@ -85,6 +84,8 @@ interface Tween {
 }
 
 interface Card {
+  depth: number
+  lift: number
   piece: Piece
   group: THREE.Group
   front: THREE.MeshBasicMaterial
@@ -271,6 +272,8 @@ function frontFace(rank: string, suit: string, inset: { w: number, h: number }):
 const magic: Egg = {
   id: 'magic',
   hint: 'eggHintMagic',
+  touchHint: 'eggHintTouchMagic',
+  stillHint: 'eggHintStillMagic',
   async start(stage) {
     const { width: W, height: H } = stage
     const [CW, CH] = TUNE.card
@@ -278,14 +281,13 @@ const magic: Egg = {
     const lent = all.filter(p => p.kind === 'card' || p.el.matches('.job'))
     const labels = all.filter(p => !lent.includes(p))
     if (lent.length < 3)
-      return
-    const sfx = new Sfx()
+      return stage.end()
+    const sfx = stage.sfx()
 
     // ———— Snapshots ————
     // (kept from the last egg that took them, when the card still looks the same)
-    const shoot = (p: Piece): Promise<HTMLCanvasElement | null> => snapshot(p.el)
     const [shots, avatar] = await Promise.all([
-      Promise.all(lent.map(shoot)),
+      snapshots(lent, stage.signal),
       loadAvatar(),
     ])
     if (stage.ended)
@@ -320,6 +322,11 @@ const magic: Egg = {
       ? 'rgba(0,0,0,0.8)'
       : 'rgba(255,255,255,0.9)'};opacity:0;transform:translateY(6px);transition:opacity 0.45s ease, transform 0.45s ease;`
     document.body.append(say)
+    stage.signal.addEventListener('abort', () => {
+      veil.remove()
+      say.remove()
+      canvas.remove()
+    }, { once: true })
     function speak(key: MessageKey | null): void {
       if (!key) {
         say.style.opacity = '0'
@@ -341,19 +348,15 @@ const magic: Egg = {
       })
     }
     catch {
-      canvas.remove()
-      veil.remove()
-      say.remove()
-      sfx.dispose()
-      return
+      return stage.end()
     }
-    const ratio = Math.min(devicePixelRatio || 1, 2)
+    const ratio = Math.min(devicePixelRatio || 1, stage.maxDpr)
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     renderer.setClearColor(0x000000, 0)
     renderer.toneMapping = THREE.NoToneMapping
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
 
     const scene = new THREE.Scene()
     const textures: THREE.Texture[] = []
@@ -372,7 +375,10 @@ const magic: Egg = {
     const sun = new THREE.DirectionalLight(0xFFFFFF, 1)
     sun.position.set(-260, 420, 1200)
     sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
+    const shadowSize = stage.maxDpr < 2
+      ? 1024
+      : 2048
+    sun.shadow.mapSize.set(shadowSize, shadowSize)
     const sc = sun.shadow.camera
     sc.left = -W / 2 - 200
     sc.right = W / 2 + 200
@@ -435,13 +441,14 @@ const magic: Egg = {
       rear.position.z = -0.12
       const pic = new THREE.Mesh(picGeo, picMat)
       pic.position.z = 0.12
-      for (const m of [face, rear, pic]) {
-        m.castShadow = true
-        m.userData.card = i
-      }
+      // The silhouette alone casts a shadow, on either side.
+      front.shadowSide = THREE.DoubleSide
+      face.castShadow = true
       group.add(face, rear, pic)
       rig.add(group)
       return {
+        depth: 0,
+        lift: 0,
         piece: p,
         group,
         front,
@@ -466,9 +473,10 @@ const magic: Egg = {
 
     function apply(c: Card): void {
       const { x, y, z, rx, ry, rz, m, s } = c.pose
-      c.group.position.set(x, y, z)
+      const lift = c.lift * CH * s * 0.32
+      c.group.position.set(x - Math.sin(rz) * lift, y + Math.cos(rz) * lift, z + lift)
       c.group.rotation.set(rx, ry, rz, 'ZYX')
-      c.group.scale.setScalar(s)
+      c.group.scale.setScalar(s * (1 + c.lift * 0.14))
       const { w, h } = c.home
       const sx = lerp(w / CW, 1, m)
       const sy = lerp(h / CH, 1, m)
@@ -479,22 +487,16 @@ const magic: Egg = {
       c.front.opacity = show
       c.back.opacity = show
       // held up high, off the table, it throws no shadow worth drawing
-      const low = z < 160
-      if (c.pic.castShadow !== low) {
-        c.pic.castShadow = low
-        for (const m of c.body)
-          m.castShadow = low
-      }
+      c.body[0]!.castShadow = z < 160
     }
-    /** Draw order: lowest card first; on each, its face, then the picture on it. */
+    const byHeight = cards.slice()
     function layer(): void {
-      const depth = new Map(cards.map(c => [
-        c,
-        upright
+      for (const c of cards) {
+        c.depth = upright
           ? c.group.getWorldPosition(seen).z
-          : c.group.position.z,
-      ]))
-      const byHeight = [...cards].sort((a, b) => depth.get(a)! - depth.get(b)!)
+          : c.group.position.z
+      }
+      byHeight.sort((a, b) => a.depth - b.depth)
       byHeight.forEach((c, i) => {
         c.body[0]!.renderOrder = c.body[1]!.renderOrder = i * 3 + 1
         c.pic.renderOrder = i * 3 + 2
@@ -505,16 +507,18 @@ const magic: Egg = {
 
     // ———— Moving them ————
     let tweens: Tween[] = []
-    let waiting: (() => void)[] = []
+    let fanOpen = false
+    let dirty = true
+    let selected: Card | null = null
     let leaving = false
     function move(card: Card, to: Partial<Pose>, dur: number, opts: { delay?: number, ease?: Ease, arc?: number, morph?: [number, number], start?: () => void, home?: boolean } = {}): Promise<void> {
-      tweens = tweens.filter(tw => tw.card !== card)
+      // A cancelled ripple can still queue a continuation. Never replace a trip home with it.
+      if (leaving && !opts.home)
+        return Promise.resolve()
+      const old = tweens.findIndex(tw => tw.card === card)
+      if (old >= 0)
+        tweens.splice(old, 1)[0]!.done()
       return new Promise((resolve) => {
-        // once on the way out, only the way home moves anything
-        if (leaving && !opts.home) {
-          resolve()
-          return
-        }
         tweens.push({
           card,
           from: null,
@@ -529,7 +533,6 @@ const magic: Egg = {
           start: opts.start,
           done: resolve,
         })
-        waiting.push(resolve)
       })
     }
     function run(step: number): void {
@@ -630,7 +633,6 @@ const magic: Egg = {
           return
         }
         drives.push({ t: 0, dur, ease, f, done: resolve })
-        waiting.push(resolve)
       })
     }
 
@@ -701,6 +703,12 @@ const magic: Egg = {
           s: S,
         }
       }
+      if (stage.reduced) {
+        deck.forEach((c, k) => Object.assign(c.pose, pose(k)))
+        fanOpen = true
+        dirty = true
+        return
+      }
       // the deck to the pivot, and open
       await together(deck.map((c, k) => move(c, {
         ...squared(k, c),
@@ -711,6 +719,7 @@ const magic: Egg = {
       await together(deck.map((c, k) => move(c, pose(k), 0.75, { delay: k * 0.014, ease: easeOut })))
       if (leaving)
         return
+      fanOpen = true
       // a ripple, one way and back
       for (const dir of [1, -1]) {
         await together(deck.map((c, k) => {
@@ -723,7 +732,11 @@ const magic: Egg = {
         if (leaving)
           return
       }
-      await stage.wait(0.3)
+      await pause(1.1)
+      fanOpen = false
+      selected = null
+      if (leaving)
+        return
       // shut from the right, face down again
       await together(deck.map((c, k) => move(c, {
         ...squared(k, c),
@@ -906,21 +919,84 @@ const magic: Egg = {
       ['magicSybil', sybil],
       ['magicTornado', tornado],
     ]
-    // a click goes straight on to the next one
+    let queued = false
+    let cue = 0
     let next: (() => void) | null = null
+    async function pause(seconds: number): Promise<void> {
+      if (queued || leaving)
+        return
+      await new Promise<void>((resolve) => {
+        next = resolve
+        void stage.wait(seconds).then(resolve)
+      })
+      next = null
+    }
+    // Test against the printed plane of the fan, so a raised card doesn't mask its neighbour.
+    const pointer = new THREE.Vector2()
+    const ray = new THREE.Raycaster()
+    const inverse = new THREE.Matrix4()
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -6)
+    const hit = new THREE.Vector3()
+    function pick(e: PointerEvent): void {
+      selected = null
+      if (!fanOpen)
+        return
+      pointer.set(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2)
+      ray.setFromCamera(pointer, camera)
+      ray.ray.applyMatrix4(inverse.copy(rig.matrixWorld).invert())
+      if (!ray.ray.intersectPlane(plane, hit))
+        return
+      let nearest = CW * S * 0.5
+      for (const c of deck) {
+        const { x, y, rz } = c.pose
+        const dx = hit.x - x
+        const dy = hit.y - y
+        const across = Math.abs(dx * Math.cos(rz) + dy * Math.sin(rz))
+        const along = -dx * Math.sin(rz) + dy * Math.cos(rz)
+        if (across <= nearest && along > -CH * S * 0.55 && along < CH * S * 0.9) {
+          selected = c
+          nearest = across
+        }
+      }
+    }
+    canvas.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch')
+        selected = null
+    }, { signal: stage.signal })
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 0 && !leaving)
-        next?.()
+      if (e.button !== 0 || leaving)
+        return
+      pick(e)
+      if (stage.reduced) {
+        if (!selected) {
+          deck.push(deck.shift()!)
+          void fan()
+        }
+        return
+      }
+      queued = true
+      cue = 0.32
+      next?.()
     }, { signal: stage.signal })
     canvas.style.cursor = 'pointer'
     // the deck leans a little toward the pointer
     const lean = { x: 0, y: 0 }
     stage.on(window, 'pointermove', (e) => {
+      if (leaving)
+        return
+      pick(e)
+      if (stage.reduced)
+        return
       lean.x = e.clientX / W * 2 - 1
       lean.y = e.clientY / H * 2 - 1
     }, { passive: true })
 
     async function show(): Promise<void> {
+      if (stage.reduced) {
+        speak('magicFan')
+        await fan()
+        return
+      }
       tilt = TILT
       // Into a deck: each card leaves the page, turning into a playing card and over as it goes.
       await together(deck.map((c, k) => {
@@ -937,6 +1013,8 @@ const magic: Egg = {
           ease: easeInOut,
         })
       }))
+      if (leaving)
+        return
       // the spin was for show
       for (const c of deck)
         c.pose.rz -= Math.round(c.pose.rz / (Math.PI * 2)) * Math.PI * 2
@@ -945,19 +1023,14 @@ const magic: Egg = {
         if (leaving)
           return
         const [name, act] = ACTS[i % ACTS.length]!
+        queued = false
         speak(name)
         await act()
         if (leaving)
           return
-        await stage.wait(0.5)
+        await pause(0.5)
         speak(null)
-        // a rest, unless you click on
-        await new Promise<void>((resolve) => {
-          next = resolve
-          waiting.push(resolve)
-          void stage.wait(1.1).then(resolve)
-        })
-        next = null
+        await pause(1.1)
       }
     }
 
@@ -983,9 +1056,24 @@ const magic: Egg = {
         return
       const step = Math.min(dt, 0.05)
       time += step
-      run(step)
+      const tx = leaving
+        ? 0
+        : -tilt + lean.y * 0.08
+      const ty = leaving
+        ? 0
+        : lean.x * 0.12
+      const leaning = Math.abs(tx - rig.rotation.x) + Math.abs(ty - rig.rotation.y) > 0.0002
+      if (!dirty && !leaving && time > 1 && !leaning && !tweens.length && !drives.length && !cue
+        && !cards.some(c => c.lift !== Number(c === selected))) {
+        return
+      }
+      dirty = false
+      const pace = queued && !leaving
+        ? step * 1.65
+        : step
+      run(pace)
       for (const d of drives) {
-        d.t += step
+        d.t += pace
         const k = clamp(d.t / d.dur, 0, 1)
         d.f(d.ease(k))
         if (k >= 1) {
@@ -998,14 +1086,21 @@ const magic: Egg = {
       const ease = 1 - Math.exp(-step * (leaving
         ? 12
         : 3))
-      rig.rotation.x += ((leaving
-        ? 0
-        : -tilt + lean.y * 0.08) - rig.rotation.x) * ease
-      rig.rotation.y += ((leaving
-        ? 0
-        : lean.x * 0.12) - rig.rotation.y) * ease
-      for (const c of cards)
+      rig.rotation.x += (tx - rig.rotation.x) * ease
+      rig.rotation.y += (ty - rig.rotation.y) * ease
+      cue = Math.max(0, cue - step)
+      const top = byHeight.at(-1)
+      for (const c of cards) {
+        const lift = c === selected
+          ? 1
+          : 0
+        c.lift = Math.abs(lift - c.lift) < 0.001
+          ? lift
+          : lerp(c.lift, lift, 1 - Math.exp(-step * 21))
         apply(c)
+        if (cue && c === top)
+          c.group.rotation.x += 0.13 * Math.sin(Math.PI * cue / 0.32)
+      }
       layer()
       // the headings go, the shadows come
       for (const p of labels) {
@@ -1033,6 +1128,7 @@ const magic: Egg = {
       table.geometry.dispose()
       for (const tex of textures)
         tex.dispose()
+      sun.shadow.dispose()
       renderer.dispose()
       canvas.remove()
       veil.remove()
@@ -1040,21 +1136,27 @@ const magic: Egg = {
     }
 
     return async (instant) => {
+      leaving = true
+      fanOpen = false
+      selected = null
+      cue = 0
+      next?.()
+      for (const task of [
+        ...tweens,
+        ...drives,
+      ])
+        task.done()
+      tweens = []
+      drives = []
       if (instant || !swapped) {
         free()
         return
       }
       // Everything stops where it is and goes home, turning back into the page's cards.
-      leaving = true
       speak(null)
       veil.style.opacity = '0'
       canvas.style.cursor = ''
-      tweens = []
-      drives = []
       upright = false
-      for (const resolve of waiting)
-        resolve()
-      waiting = []
       for (const c of cards) {
         // whichever way it was facing, the short way round to face up
         c.pose.ry -= Math.round(c.pose.ry / (Math.PI * 2)) * Math.PI * 2
@@ -1075,16 +1177,20 @@ const magic: Egg = {
         morph: [0.35, 1],
         home: true,
       })))
-      await Promise.race([
-        home,
-        new Promise(r => setTimeout(r, 2500)),
-      ])
+      const skip = (): void => {
+        for (const tw of tweens)
+          tw.done()
+        tweens = []
+      }
+      stage.skip.addEventListener('abort', skip, { once: true })
+      await home
+      stage.skip.removeEventListener('abort', skip)
       rig.rotation.set(0, 0, 0)
       for (const p of lent)
         p.opacity = 1
-      await new Promise(r => setTimeout(r, 40))
+      await stage.wait(0.04)
       canvas.style.opacity = '0'
-      await new Promise(r => setTimeout(r, 320))
+      await stage.wait(0.32)
       free()
     }
   },
