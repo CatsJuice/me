@@ -1,0 +1,19 @@
+html[data-egg='outside'] {
+  overflow-anchor: none;
+  .bar { z-index: 75; pointer-events: none; }
+  .bar-name, .bar-actions > :not(#egg), .edge-blur { visibility: hidden; }
+  #egg {
+    pointer-events: auto;
+    color: #fff;
+    background: rgb(12 16 36 / 65%);
+    border-radius: 50%;
+  }
+  main { position: relative; z-index: 72; pointer-events: none; }
+  .outside {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+}
