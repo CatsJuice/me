@@ -104,7 +104,7 @@ const SCROLL_KEYS = new Set([
 ])
 
 /**
- * The egg button: each press plays a random egg (never the same one twice running); pressing it
+ * The egg button: play every egg once in random order before repeating. Pressing it
  * again, or Esc, puts the page back. While an egg plays the page doesn't scroll and links don't
  * open, so pieces can be grabbed.
  */
@@ -134,25 +134,33 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focu
   const SNAPSHOTS = new Set(['city', 'magic', 'freeze'])
 
   const forced = new URLSearchParams(location.search).get('egg')
+  const chosen = EGGS.find(e => e.id === forced)
+  const visited = new Set<string>()
+  let last: string | null = null
+  try {
+    last = localStorage.getItem(LAST_KEY)
+  }
+  catch {}
 
   function pick(): EggEntry {
-    const chosen = EGGS.find(e => e.id === forced)
     if (chosen)
       return chosen
-    let last: string | null = null
+    // Avoid a repeat across rounds (or a reload) even when the new round is empty.
+    const pool = EGGS.filter(e => !visited.has(e.id) && (EGGS.length === 1 || e.id !== last))
+    return pool[Math.floor(Math.random() * pool.length)]!
+  }
+
+  function markPlayed(entry: EggEntry): void {
+    if (chosen)
+      return
+    visited.add(entry.id)
+    if (visited.size === EGGS.length)
+      visited.clear()
+    last = entry.id
     try {
-      last = localStorage.getItem(LAST_KEY)
+      localStorage.setItem(LAST_KEY, last)
     }
     catch {}
-    const pool = EGGS.length > 1
-      ? EGGS.filter(e => e.id !== last)
-      : EGGS
-    const entry = pool[Math.floor(Math.random() * pool.length)]!
-    try {
-      localStorage.setItem(LAST_KEY, entry.id)
-    }
-    catch {}
-    return entry
   }
 
   /** Starts fetching what the next press needs (its pick, its code), once the press is likely. */
@@ -231,6 +239,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focu
         return
       }
       cleanup = done
+      markPlayed(entry)
       setLoading(false)
       if (egg.hintDelay && !current.reduced) {
         await current.wait(egg.hintDelay)
