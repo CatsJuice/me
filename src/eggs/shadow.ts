@@ -14,12 +14,10 @@ const shadow: Egg = {
   touchHint: 'eggHintTouchShadow',
   async start(stage) {
     const { width, height, reduced } = stage
-    // Occupy the locale toggle's slot while it fades away. Adding the sound
-    // button mustn't shift the egg out from under a second click.
+    // Fade the sound button in as the rest of the header fades out.
     const sound = document.querySelector<HTMLElement>('#sound')
     if (sound) {
       stage.style(sound, {
-        'margin-right': '-44px',
         'animation': 'none',
         'opacity': '0',
         'color': '#ffe8bd',

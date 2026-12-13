@@ -72,6 +72,12 @@
 .bar-actions {
   display: flex;
   align-items: center;
+  min-width: 0;
+
+  /* Let social links share the remaining space without moving the controls. */
+  > .icon-button {
+    flex-shrink: 0;
+  }
 }
 
 .social,
@@ -1017,10 +1023,11 @@
   overscroll-behavior: none;
   touch-action: none;
 
-  /* Spinning cards mustn't widen the mobile layout viewport and push the hint off screen. */
+  /* Keep the mobile viewport stable, but let cards in Boom and Surf travel
+     beyond the centered main to the viewport edges on wide screens. */
   &,
   body,
-  main {
+  &:not([data-egg="boom"], [data-egg="surf"]) main {
     overflow-x: clip;
   }
 
@@ -1041,12 +1048,6 @@
 
   @media (max-width: 450px) {
     .bar-actions .social {
-      display: none;
-    }
-  }
-
-  @media (max-width: 320px) {
-    #locale {
       display: none;
     }
   }

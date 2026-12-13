@@ -8,7 +8,6 @@ html[data-egg="stickers"] {
   .bar-actions { position: relative; pointer-events: auto; }
   .bar-actions .social { display: grid; pointer-events: none; }
   #sound { opacity: 0; position: absolute; right: 132px; animation: none; }
-  @media (max-width: 320px) { #sound { right: 88px; } }
   .egg-hint { transition-delay: 0s; }
   &:has(.sf-workshop[inert]) .egg-hint { opacity: 0; }
   #egg[aria-pressed="true"] { color: #ffcc46; }
