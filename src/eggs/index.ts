@@ -43,6 +43,10 @@ const EGGS: EggEntry[] = [
     load: () => import('./magic'),
   },
   {
+    id: 'freeze',
+    load: () => import('./freeze'),
+  },
+  {
     id: 'back',
     load: () => import('./back'),
   },
@@ -115,7 +119,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focu
 
   /** The eggs that start from pictures of the cards: those can be taken ahead. */
   // Vacuum only needs the next few cards under its head.
-  const SNAPSHOTS = new Set(['city', 'magic'])
+  const SNAPSHOTS = new Set(['city', 'magic', 'freeze'])
 
   const forced = new URLSearchParams(location.search).get('egg')
 
@@ -197,7 +201,7 @@ export function setupEggs(button: HTMLButtonElement | null, { lenis, cover, focu
     }, cover)
     lockScroll(current)
     try {
-      if (egg.id === 'dive' || egg.id === 'claw' || egg.id === 'city' || egg.id === 'magic' || egg.id === 'shadow' || egg.id === 'back' || egg.id === 'stickers') {
+      if (egg.id === 'dive' || egg.id === 'claw' || egg.id === 'city' || egg.id === 'magic' || egg.id === 'shadow' || egg.id === 'freeze' || egg.id === 'back' || egg.id === 'stickers') {
         const main = document.querySelector('main')
         if (main)
           current.disable(main)
