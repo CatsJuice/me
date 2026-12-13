@@ -1,0 +1,143 @@
+html[data-egg='explode'] {
+  .bar { z-index: 75; pointer-events: none; }
+  .bar-name, .bar-actions > :not(#egg) { visibility: hidden; }
+  #egg, .egg-hint {
+    color: white;
+    background: #101419e8;
+    box-shadow: inset 0 0 0 1px #ffffff40;
+    border-radius: 32px;
+  }
+  #egg { pointer-events: auto; order: 1; }
+}
+.explode {
+  position: fixed;
+  z-index: 70;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(ellipse at 52% 52%, #141a22, #040507 75%);
+  &:active { cursor: grabbing; }
+  > * { position: absolute; inset: 0; pointer-events: none; }
+  canvas { width: 100%; height: 100%; }
+}
+.ex-stack {
+  transform-style: preserve-3d;
+  > div {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    > div {
+      position: absolute;
+      border-radius: 13px;
+      pointer-events: auto;
+      cursor: crosshair;
+      &:hover { outline: 2px solid #ff672c; }
+      * { pointer-events: none; }
+    }
+  }
+  .ex-copy {
+    position: absolute;
+    margin: 0;
+    list-style: none;
+    transform: none;
+    translate: none;
+    width: 100%;
+    height: 100%;
+    inset: 0;
+  }
+  .ex-type {
+    --c-muted: #b5c5db;
+    --c-fg: #fff;
+    color: white;
+    .post { background: transparent; box-shadow: none; }
+    .cover, .post-media { visibility: hidden; }
+    .app-stage, .app-veil { display: none; }
+    .job, .app { border-color: #ffffff42; }
+  }
+  .ex-video {
+    overflow: hidden;
+    > * { width: 100%; height: 100%; object-fit: cover; }
+    video { position: absolute; inset: 0; }
+  }
+  .ex-plate {
+    overflow: hidden;
+    image-rendering: pixelated;
+    mask-image: linear-gradient(black 78%,transparent 78%,transparent 82%,black 82%,black 88%,transparent 88%);
+    canvas { image-rendering: pixelated; }
+  }
+  .ex-shadow {
+    background: #010306;
+    box-shadow: 0 10px 24px #000;
+    filter: blur(18px);
+    transform-origin: center;
+    canvas { opacity: .55; filter: saturate(2); }
+  }
+  .ex-grid {
+    outline: 1px dashed #c7d6fcdd;
+    border-radius: 0;
+    display: grid;
+    place-items: center;
+    color: #c9d7ff;
+    font: 12px var(--font-mono);
+    background:
+      linear-gradient(90deg, #829eff44 1px, transparent 1px) center / 33.333% 100%,
+      linear-gradient(#829eff44 1px, transparent 1px) center / 100% 33.333%;
+    &::before, &::after {
+      content: '';
+      position: absolute;
+      inset: -3px;
+      background: linear-gradient(white,white) left top, linear-gradient(white,white) right top, linear-gradient(white,white) left bottom, linear-gradient(white,white) right bottom;
+      background-repeat: no-repeat;
+      background-size: 7px 1px;
+    }
+    &::after { background-size: 1px 7px; }
+  }
+  .ex-dom {
+    font: 13px/17px var(--font-mono);
+    color: #ff8952;
+    overflow: hidden;
+    white-space: nowrap;
+    span { display: block; }
+    b { font-weight: 400; color: #ffd2aa; }
+  }
+  .ex-glass {
+    overflow: hidden;
+    background: linear-gradient(112deg,#b6dfff42,transparent 23%,#ffffff10 36%,#fff6 39%,#ecfaff14 41%,transparent 65%,#bfdcff30);
+    background-size: 180% 100%;
+    background-position: calc(var(--shine) + var(--offset)) center;
+    box-shadow: inset 0 0 0 1px #def5ffc9, inset 2px 2px 2px #fffc, inset -2px -3px 3px #a8dcff80, inset 0 0 14px #b6ddff26;
+  }
+}
+.explode > .ex-legend {
+  inset: max(68px, calc(10.9% - 14px)) 10% auto;
+  display: flex;
+  pointer-events: auto;
+  button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    letter-spacing: .04em;
+    flex: 1;
+    &:disabled { opacity: .25; cursor: default; }
+    color: #e5edf5;
+    font: 12px/28px var(--font-mono);
+    text-transform: uppercase;
+    cursor: pointer;
+    padding: 0;
+    min-width: 0;
+    &:hover, &[aria-pressed=true] { color: #ff864c; background: #ff7a2317; }
+  }
+  @media (max-width: 699px) {
+    inset-inline: 1.6%;
+    button { font-size: clamp(8px, 2.35vw, 11px); }
+  }
+}
+.explode > .ex-note {
+  inset: auto 12px 5%;
+  text-align: center;
+  font: 13px var(--font-mono);
+  color: #e1eafa;
+}
+html[data-egg='explode']:has(.explode:is(.inspecting,.solo)) .egg-hint { visibility: hidden; }
