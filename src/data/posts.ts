@@ -26,6 +26,13 @@ export interface Post {
 /** Newest first. */
 export const posts: Post[] = [
   {
+    id: '2135941254609605037',
+    text: '我们正在做的新 App，简单分享一下 Onboarding 先',
+    date: '2026-12-24',
+    width: 3840,
+    height: 2160,
+  },
+  {
     id: '2131682750428275027',
     text: '《沙堡》还有3天发行，趁热用 6.3 Astra 花了20分钟复刻一下，细节完全比不上原作，但整体效果还是蛮惊艳的，然后又花了10分钟让它自己做了这个发布的视频，挺满意的。体感上 6.3 Astra 在 3D 和做视频的能力上确实提升很多，别的不说，opus 做的视频的配乐，只能说出音味来\n\ncovelet.oooo.so\n#threejs',
     date: '2026-12-12',
