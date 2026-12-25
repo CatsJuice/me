@@ -26,6 +26,13 @@ export interface Post {
 /** Newest first. */
 export const posts: Post[] = [
   {
+    id: '2136359358569325033',
+    text: '被苹果审核卡脖子20多天，终于上架了',
+    date: '2026-12-25',
+    width: 2160,
+    height: 2880,
+  },
+  {
     id: '2135941254609605037',
     text: '我们正在做的新 App，简单分享一下 Onboarding 先',
     date: '2026-12-24',
